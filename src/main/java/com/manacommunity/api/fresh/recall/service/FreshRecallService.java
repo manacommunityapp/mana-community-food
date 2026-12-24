@@ -25,6 +25,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -46,6 +47,7 @@ public class FreshRecallService {
     private final AppUserRepository userRepository;
     private final CommerceWalletService walletService;
     private final AuditService auditService;
+    private final TransactionTemplate transactions;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.manacommunity.api.fresh.fulfilment.repository.FreshFulfilmentGroupRepository groupRepository;
 
@@ -142,7 +144,7 @@ public class FreshRecallService {
             recallOrderRepository.saveAll(recallOrders);
         }
 
-        savedRecall.setAffectedOrders(recallOrders);
+        savedRecall.getAffectedOrders().addAll(recallOrders);
         savedRecall.setAffectedOrdersCount(recallOrders.size());
         savedRecall.setAffectedCustomersCount(uniqueCustomers.size());
         savedRecall.setTotalUnitsRecalled(totalUnits);
@@ -160,57 +162,58 @@ public class FreshRecallService {
         return toDto(savedRecall);
     }
 
-    @Transactional
+    /**
+     * Refunds every buyer still owed money. Each refund commits on its own: one that fails stays unprocessed,
+     * keeps the recall open and holds nobody else up. Calling this again retries only what is still owed.
+     */
     public ProductRecallDto processRecallRefunds(Long recallId) {
-        FreshProductRecall recall = recallRepository.findById(recallId)
-                .orElseThrow(() -> new ResourceNotFoundException("FreshProductRecall", recallId));
+        List<Long> owed = transactions.execute(tx -> {
+            if (!recallRepository.existsById(recallId)) {
+                throw new ResourceNotFoundException("FreshProductRecall", recallId);
+            }
+            return recallOrderRepository.findIdsAwaitingRefund(recallId);
+        });
 
-        if (recall.getStatus() == RecallStatus.COMPLETED) {
-            log.info("Recall {} is already COMPLETED. Returning idempotently.", recall.getRecallReference());
-            return toDto(recall);
-        }
-
-        List<FreshProductRecallOrder> orders = recallOrderRepository.findByRecallId(recallId);
-        Instant now = Instant.now();
-
-        List<FreshProductRecallOrder> toUpdate = new ArrayList<>();
-        for (FreshProductRecallOrder order : orders) {
-            if (!Boolean.TRUE.equals(order.getRefundProcessed())) {
-                String walletTxnRef = null;
-                if (order.getCustomer() != null && order.getRefundAmount() != null && order.getRefundAmount().compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
-                    try {
-                        walletService.getOrCreateWallet(order.getCustomer());
-                        String refundRef = "RECALL-" + recall.getRecallReference() + "-" + order.getId();
-                        walletService.refund(order.getCustomer(), order.getRefundAmount(), refundRef);
-                        walletTxnRef = "TXN-" + refundRef;
-                        log.info("Credited recall refund ₹{} to user {} for recall {}",
-                                order.getRefundAmount(), order.getCustomer().getId(), recall.getRecallReference());
-                    } catch (Exception ex) {
-                        log.error("Failed to credit wallet for recall order {}: {}", order.getId(), ex.getMessage());
-                    }
-                }
-                order.setWalletTransactionRef(walletTxnRef);
-                order.setCustomerNotified(true);
-                order.setRefundProcessed(true);
-                order.setNotificationSentAt(now);
-                toUpdate.add(order);
+        for (Long recallOrderId : owed) {
+            try {
+                transactions.executeWithoutResult(tx -> refundRecallOrder(recallOrderId));
+            } catch (RuntimeException ex) {
+                log.error("Refund for recall order {} failed and is still owed", recallOrderId, ex);
             }
         }
 
-        if (!toUpdate.isEmpty()) {
-            recallOrderRepository.saveAll(toUpdate);
+        return transactions.execute(tx -> closeWhenAllRefunded(recallId));
+    }
+
+    private void refundRecallOrder(Long recallOrderId) {
+        // Claiming the row and crediting the wallet commit or roll back together, so nobody is paid twice.
+        if (recallOrderRepository.claimRefund(recallOrderId, Instant.now()) == 0) {
+            return;
         }
+        FreshProductRecallOrder order = recallOrderRepository.findById(recallOrderId).orElseThrow();
+        if (order.getRefundAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        String refundRef = "RECALL-" + order.getRecall().getRecallReference() + "-" + order.getId();
+        walletService.getOrCreateWallet(order.getCustomer());
+        walletService.refund(order.getCustomer(), order.getRefundAmount(), refundRef);
+        order.setWalletTransactionRef("TXN-" + refundRef);
+        log.info("Credited recall refund ₹{} to user {} for recall {}", order.getRefundAmount(),
+                order.getCustomer().getId(), order.getRecall().getRecallReference());
+    }
 
-        recall.setStatus(RecallStatus.COMPLETED);
-        recallRepository.save(recall);
-
-        if (auditService != null) {
+    private ProductRecallDto closeWhenAllRefunded(Long recallId) {
+        FreshProductRecall recall = recallRepository.findById(recallId)
+                .orElseThrow(() -> new ResourceNotFoundException("FreshProductRecall", recallId));
+        int pending = recallOrderRepository.findIdsAwaitingRefund(recallId).size();
+        if (pending > 0) {
+            log.warn("Recall {} stays open: {} refunds still owed", recall.getRecallReference(), pending);
+        } else if (recall.getStatus() != RecallStatus.COMPLETED) {
+            String previous = recall.getStatus().name();
+            recall.setStatus(RecallStatus.COMPLETED);
             auditService.record(AuditAction.FRESH_RECALL_REFUNDED, AuditModule.FRESH_COMMERCE,
-                    "FreshProductRecall", recall.getRecallReference(), RecallStatus.INITIATED.name(), RecallStatus.COMPLETED.name());
+                    "FreshProductRecall", recall.getRecallReference(), previous, RecallStatus.COMPLETED.name());
         }
-
-        log.info("Completed recall {} refunds for {} orders (processed {})",
-                recall.getRecallReference(), orders.size(), toUpdate.size());
         return toDto(recall);
     }
 
@@ -251,6 +254,7 @@ public class FreshRecallService {
                 .affectedCustomersCount(r.getAffectedCustomersCount())
                 .totalUnitsRecalled(r.getTotalUnitsRecalled())
                 .totalRefundAmount(r.getTotalRefundAmount())
+                .refundsPending((int) orderDtos.stream().filter(o -> !Boolean.TRUE.equals(o.getRefundProcessed())).count())
                 .affectedOrders(orderDtos)
                 .createdAt(r.getCreatedAt())
                 .build();

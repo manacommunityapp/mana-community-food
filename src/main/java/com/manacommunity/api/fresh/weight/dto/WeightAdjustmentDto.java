@@ -32,6 +32,8 @@ public class WeightAdjustmentDto {
     private WeightAdjustmentStatus adjustmentStatus;
     private String reason;
     private String walletTransactionRef;
+    /** The buyer is owed this refund but it has not reached the wallet yet. */
+    private Boolean isRefundPending;
     private Boolean isSurchargePending;
     private BigDecimal pendingSurchargeAmount;
     private Instant weighedAt;

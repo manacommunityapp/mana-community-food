@@ -33,6 +33,8 @@ public class ProductRecallDto {
     private Integer affectedCustomersCount;
     private BigDecimal totalUnitsRecalled;
     private BigDecimal totalRefundAmount;
+    /** Buyers who have not been refunded yet, including those whose refund failed. */
+    private Integer refundsPending;
     private List<RecallOrderDto> affectedOrders;
     private Instant createdAt;
 }

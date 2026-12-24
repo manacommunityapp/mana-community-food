@@ -34,6 +34,20 @@ public class FreshWeightController {
         return ResponseEntity.ok(weightAdjustmentService.recordActualWeight(req));
     }
 
+    @GetMapping("/refunds/pending")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<List<WeightAdjustmentDto>> getPendingRefunds(@AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(weightAdjustmentService.getPendingRefunds().stream()
+                .filter(a -> freshSecurity.handlesFulfilmentItem(principal, a.getFulfilmentItemId()))
+                .toList());
+    }
+
+    @PostMapping("/adjustments/{adjustmentId}/retry-refund")
+    @PreAuthorize("@freshSecurity.handlesWeightAdjustment(principal, #adjustmentId)")
+    public ResponseEntity<WeightAdjustmentDto> retryRefund(@PathVariable Long adjustmentId) {
+        return ResponseEntity.ok(weightAdjustmentService.retryRefund(adjustmentId));
+    }
+
     @GetMapping("/order/{orderId}")
     @PreAuthorize("@freshSecurity.handlesOrder(principal, #orderId) or @freshSecurity.isBuyer(principal, #orderId)")
     public ResponseEntity<List<WeightAdjustmentDto>> getAdjustmentsByOrder(
