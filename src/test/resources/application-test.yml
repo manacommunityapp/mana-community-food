@@ -11,6 +11,9 @@ spring:
     hibernate:
       ddl-auto: create-drop
     show-sql: false
+    properties:
+      hibernate:
+        dialect: ${spring.jpa.database-platform} # application.yml sets the PostgreSQL one here
   flyway:
     enabled: false
 
@@ -25,3 +28,7 @@ app:
     mock-auth-enabled: false
     rate-limit:
       enabled: false # the isolation tests send hundreds of requests a minute from one address
+
+mana:
+  outbox:
+    relay-delay-ms: 3600000 # tests run the relay themselves

@@ -1,5 +1,7 @@
 package com.manacommunity.api.fresh.catalog.model;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import com.manacommunity.api.vendor.commerce.model.VendorProduct;
 import jakarta.persistence.*;
 import lombok.*;
@@ -47,6 +49,7 @@ public class FreshProductNutrition {
     @Column(name = "sugar_g", precision = 8, scale = 2)
     private BigDecimal sugarG;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "micronutrients", columnDefinition = "JSONB")
     private String micronutrients;
 

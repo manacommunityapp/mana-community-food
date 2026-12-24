@@ -8,6 +8,10 @@ import com.manacommunity.api.exception.HandoverLockoutException;
 import com.manacommunity.api.exception.InvalidInputException;
 import com.manacommunity.api.exception.InvalidStateTransitionException;
 import com.manacommunity.api.fresh.security.FreshSecurityEvaluator;
+import com.manacommunity.api.food.freshkitchen.model.BatchStatus;
+import com.manacommunity.api.food.freshkitchen.model.FoodProductionBatch;
+import com.manacommunity.api.food.freshkitchen.repository.FoodProductionBatchRepository;
+import jakarta.persistence.EntityManager;
 import com.manacommunity.common.exception.ResourceNotFoundException;
 import com.manacommunity.common.exception.UnauthorizedActionException;
 import com.manacommunity.api.fresh.catalog.model.DeliveryMode;
@@ -44,6 +48,8 @@ public class FreshFulfilmentGroupService {
     private final VendorProductRepository vendorProductRepository;
     private final FreshProductCatalogProfileRepository catalogProfileRepository;
     private final FreshSecurityEvaluator freshSecurity;
+    private final FoodProductionBatchRepository batchRepository;
+    private final EntityManager entityManager;
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -236,6 +242,33 @@ public class FreshFulfilmentGroupService {
         groupRepository.save(group);
         log.info("Fulfilment group {} updated to status {}", group.getGroupReference(), req.getStatus());
         return toGroupDto(group, principal);
+    }
+
+    /** Records which batch an item was packed from; this is what lets a recall find its buyers. */
+    @Transactional
+    public FulfilmentItemDto recordItemBatch(Long itemId, String batchNumber, UserPrincipal principal) {
+        FreshFulfilmentItem item = itemRepository.findById(itemId)
+                .orElseThrow(() -> new ResourceNotFoundException("FreshFulfilmentItem", itemId));
+        FreshFulfilmentGroup group = item.getFulfilmentGroup();
+        if (group.getStatus() == FulfilmentGroupStatus.DELIVERED || group.getStatus() == FulfilmentGroupStatus.CANCELLED) {
+            throw new InvalidStateTransitionException("FreshFulfilmentItem", group.getStatus().name(), "BATCH_RECORDED");
+        }
+        // Waits for a recall of this batch that is under way, so an item cannot slip in behind it.
+        FoodProductionBatch batch = batchRepository.findByBatchNumber(batchNumber)
+                .flatMap(found -> batchRepository.findByIdForUpdate(found.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("FoodProductionBatch", "batchNumber", batchNumber));
+        entityManager.refresh(batch);
+        boolean sameVendor = group.getVendor() != null
+                ? String.valueOf(group.getVendor().getId()).equals(batch.getVendorId())
+                : freshSecurity.operatesKitchen(principal, batch.getVendorId());
+        if (!sameVendor) {
+            throw new IllegalArgumentException("Batch " + batchNumber + " was not made by this vendor");
+        }
+        if (batch.getBatchStatus() != BatchStatus.RELEASED) {
+            throw new IllegalStateException("Batch " + batchNumber + " is " + batch.getBatchStatus() + " and cannot be packed");
+        }
+        item.setBatch(batch);
+        return toItemDto(item);
     }
 
     // The failed-attempt counter has to survive the exception, or the lockout never happens.

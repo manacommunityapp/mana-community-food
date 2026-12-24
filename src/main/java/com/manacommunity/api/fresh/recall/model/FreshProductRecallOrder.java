@@ -46,6 +46,7 @@ public class FreshProductRecallOrder {
     @Builder.Default
     private BigDecimal refundAmount = BigDecimal.ZERO;
 
+    // Unused: whether the alert went out is read from the outbox, which knows for certain.
     @Column(name = "customer_notified", nullable = false)
     @Builder.Default
     private Boolean customerNotified = false;

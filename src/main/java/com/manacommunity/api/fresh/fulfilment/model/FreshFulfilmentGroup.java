@@ -1,5 +1,7 @@
 package com.manacommunity.api.fresh.fulfilment.model;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import com.manacommunity.api.commerce.core.model.CommerceOrder;
 import com.manacommunity.api.fresh.catalog.model.DeliveryMode;
 import com.manacommunity.api.fresh.catalog.model.FulfilmentOwnerType;
@@ -103,6 +105,7 @@ public class FreshFulfilmentGroup {
     @Builder.Default
     private Boolean isHandoverLocked = false;
 
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "metadata_json", columnDefinition = "JSONB")
     private String metadataJson;
 

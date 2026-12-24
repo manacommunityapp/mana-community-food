@@ -20,6 +20,8 @@ import com.manacommunity.api.vendor.commerce.repository.VendorProductRepository;
 import com.manacommunity.api.commerce.core.service.CommerceWalletService;
 import com.manacommunity.common.enums.AuditAction;
 import com.manacommunity.common.enums.AuditModule;
+import com.manacommunity.common.outbox.DomainEventOutboxEntity;
+import com.manacommunity.common.outbox.OutboxStatus;
 import com.manacommunity.common.security.AuditService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -47,6 +48,7 @@ public class FreshRecallService {
     private final AppUserRepository userRepository;
     private final CommerceWalletService walletService;
     private final AuditService auditService;
+    private final RecallAlertService alertService;
     private final TransactionTemplate transactions;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.manacommunity.api.fresh.fulfilment.repository.FreshFulfilmentGroupRepository groupRepository;
@@ -58,12 +60,18 @@ public class FreshRecallService {
 
         FoodProductionBatch batch = null;
         if (req.getBatchId() != null) {
-            batch = batchRepository.findById(req.getBatchId()).orElse(null);
-            if (batch != null) {
-                batch.setBatchStatus(BatchStatus.QUARANTINED);
-                batchRepository.save(batch);
-                log.warn("Batch {} automatically QUARANTINED due to product recall initiation", batch.getBatchNumber());
-            }
+            batch = batchRepository.findByIdForUpdate(req.getBatchId())
+                    .orElseThrow(() -> new ResourceNotFoundException("FoodProductionBatch", req.getBatchId()));
+            // A second recall would refund and alert the same buyers again.
+            recallRepository.findByBatchId(batch.getId()).stream()
+                    .filter(r -> r.getStatus() != RecallStatus.CANCELLED)
+                    .findFirst()
+                    .ifPresent(r -> {
+                        throw new IllegalStateException("This batch is already recalled as " + r.getRecallReference());
+                    });
+            batch.setBatchStatus(BatchStatus.QUARANTINED);
+            batchRepository.save(batch);
+            log.warn("Batch {} automatically QUARANTINED due to product recall initiation", batch.getBatchNumber());
         }
 
         AppUser initiator = userRepository.findById(req.getInitiatedByUserId())
@@ -150,6 +158,7 @@ public class FreshRecallService {
         savedRecall.setTotalUnitsRecalled(totalUnits);
         savedRecall.setTotalRefundAmount(totalRefund);
         recallRepository.save(savedRecall);
+        alertService.queueAlerts(savedRecall, recallOrders);
 
         if (auditService != null) {
             auditService.record(AuditAction.FRESH_RECALL_INITIATED, AuditModule.FRESH_COMMERCE,
@@ -187,7 +196,7 @@ public class FreshRecallService {
 
     private void refundRecallOrder(Long recallOrderId) {
         // Claiming the row and crediting the wallet commit or roll back together, so nobody is paid twice.
-        if (recallOrderRepository.claimRefund(recallOrderId, Instant.now()) == 0) {
+        if (recallOrderRepository.claimRefund(recallOrderId) == 0) {
             return;
         }
         FreshProductRecallOrder order = recallOrderRepository.findById(recallOrderId).orElseThrow();
@@ -232,8 +241,13 @@ public class FreshRecallService {
     }
 
     public ProductRecallDto toDto(FreshProductRecall r) {
+        List<DomainEventOutboxEntity> alerts = alertService.alertsFor(r.getId());
+        // The outbox knows whether the notification service really took an alert.
+        Map<Long, DomainEventOutboxEntity> sent = alerts.stream()
+                .filter(a -> a.getStatus() == OutboxStatus.SENT)
+                .collect(Collectors.toMap(DomainEventOutboxEntity::getTargetUserId, a -> a));
         List<RecallOrderDto> orderDtos = r.getAffectedOrders() != null
-                ? r.getAffectedOrders().stream().map(this::toOrderDto).collect(Collectors.toList())
+                ? r.getAffectedOrders().stream().map(ro -> toOrderDto(ro, sent.get(ro.getCustomer().getId()))).collect(Collectors.toList())
                 : Collections.emptyList();
 
         return ProductRecallDto.builder()
@@ -255,12 +269,14 @@ public class FreshRecallService {
                 .totalUnitsRecalled(r.getTotalUnitsRecalled())
                 .totalRefundAmount(r.getTotalRefundAmount())
                 .refundsPending((int) orderDtos.stream().filter(o -> !Boolean.TRUE.equals(o.getRefundProcessed())).count())
+                .alertsQueued(alerts.size())
+                .alertsSent(sent.size())
                 .affectedOrders(orderDtos)
                 .createdAt(r.getCreatedAt())
                 .build();
     }
 
-    public RecallOrderDto toOrderDto(FreshProductRecallOrder ro) {
+    private RecallOrderDto toOrderDto(FreshProductRecallOrder ro, DomainEventOutboxEntity sentAlert) {
         return RecallOrderDto.builder()
                 .id(ro.getId())
                 .recallId(ro.getRecall().getId())
@@ -271,10 +287,10 @@ public class FreshRecallService {
                 .fulfilmentItemId(ro.getFulfilmentItem() != null ? ro.getFulfilmentItem().getId() : null)
                 .quantity(ro.getQuantity())
                 .refundAmount(ro.getRefundAmount())
-                .customerNotified(ro.getCustomerNotified())
+                .customerNotified(sentAlert != null)
                 .refundProcessed(ro.getRefundProcessed())
                 .walletTransactionRef(ro.getWalletTransactionRef())
-                .notificationSentAt(ro.getNotificationSentAt())
+                .notificationSentAt(sentAlert != null ? sentAlert.getSentAt() : null)
                 .createdAt(ro.getCreatedAt())
                 .build();
     }
