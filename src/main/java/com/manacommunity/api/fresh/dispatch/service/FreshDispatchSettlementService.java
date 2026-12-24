@@ -71,6 +71,9 @@ public class FreshDispatchSettlementService {
             for (CreatePurchaseOrderRequest.ItemRequest ir : req.getItems()) {
                 VendorProduct product = vendorProductRepository.findById(ir.getVendorProductId())
                         .orElseThrow(() -> new IllegalArgumentException("Product not found: " + ir.getVendorProductId()));
+                if (product.getVendor() == null || !vendor.getId().equals(product.getVendor().getId())) {
+                    throw new IllegalArgumentException("Product does not belong to this vendor: " + ir.getVendorProductId());
+                }
 
                 BigDecimal itemTotal = ir.getQuantity().multiply(ir.getUnitCost()).setScale(2, java.math.RoundingMode.HALF_UP);
                 total = total.add(itemTotal);
@@ -186,6 +189,12 @@ public class FreshDispatchSettlementService {
         }
         deliveryItemRepository.save(item);
         return toDeliveryItemDto(item);
+    }
+
+    public Long getDeliveryBatchCommunityId(Long batchId) {
+        return deliveryBatchRepository.findById(batchId)
+                .map(batch -> batch.getCommunity().getId())
+                .orElseThrow(() -> new IllegalArgumentException("Delivery batch not found: " + batchId));
     }
 
     public List<DeliveryBatchDto> getDeliveryBatches(Long communityId, LocalDate date) {

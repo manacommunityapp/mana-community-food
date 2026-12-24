@@ -5,6 +5,7 @@ import com.manacommunity.api.fresh.dispatch.model.DeliveryBatchStatus;
 import com.manacommunity.api.fresh.dispatch.model.PurchaseOrderStatus;
 import com.manacommunity.api.fresh.dispatch.model.SettlementStatus;
 import com.manacommunity.api.fresh.dispatch.service.FreshDispatchSettlementService;
+import com.manacommunity.api.fresh.security.FreshSecurityEvaluator;
 import com.manacommunity.common.user.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -22,11 +23,12 @@ import java.util.List;
 public class FreshDispatchSettlementController {
 
     private final FreshDispatchSettlementService dispatchService;
+    private final FreshSecurityEvaluator freshSecurity;
 
     // ----- Purchase Orders -----
 
     @PostMapping("/purchase-orders")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #req.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #req.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
     public ResponseEntity<PurchaseOrderDto> createPurchaseOrder(
             @RequestBody CreatePurchaseOrderRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -34,7 +36,7 @@ public class FreshDispatchSettlementController {
     }
 
     @GetMapping("/purchase-orders")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<List<PurchaseOrderDto>> getPurchaseOrders(
             @RequestParam Long vendorId,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -42,7 +44,7 @@ public class FreshDispatchSettlementController {
     }
 
     @PutMapping("/purchase-orders/{poId}/status")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.handlesPurchaseOrder(principal, #poId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
     public ResponseEntity<PurchaseOrderDto> updatePurchaseOrderStatus(
             @PathVariable Long poId,
             @RequestParam PurchaseOrderStatus status) {
@@ -52,21 +54,37 @@ public class FreshDispatchSettlementController {
     // ----- Delivery Dispatch Batches -----
 
     @PostMapping("/delivery-batches")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.isCommunityAdmin(principal, #req.communityId)")
     public ResponseEntity<DeliveryBatchDto> createDeliveryBatch(@RequestBody CreateDeliveryBatchRequest req) {
         return ResponseEntity.ok(dispatchService.createDeliveryBatch(req));
     }
 
     @GetMapping("/delivery-batches")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<List<DeliveryBatchDto>> getDeliveryBatches(
             @RequestParam Long communityId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return ResponseEntity.ok(dispatchService.getDeliveryBatches(communityId, date));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        List<DeliveryBatchDto> batches = dispatchService.getDeliveryBatches(communityId, date);
+        if (freshSecurity.isCommunityAdmin(principal, communityId)) {
+            return ResponseEntity.ok(batches);
+        }
+        // Runners see their own run; vendor staff see only the stops for their orders.
+        return ResponseEntity.ok(batches.stream()
+                .filter(batch -> {
+                    if (principal.getId().equals(batch.getAssignedRunnerId())) {
+                        return true;
+                    }
+                    batch.setItems(batch.getItems().stream()
+                            .filter(item -> freshSecurity.handlesOrder(principal, item.getCommerceOrderId()))
+                            .toList());
+                    return !batch.getItems().isEmpty();
+                })
+                .toList());
     }
 
     @PutMapping("/delivery-batches/{batchId}/status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.isCommunityAdmin(principal, @freshDispatchSettlementService.getDeliveryBatchCommunityId(#batchId))")
     public ResponseEntity<DeliveryBatchDto> updateDeliveryBatchStatus(
             @PathVariable Long batchId,
             @RequestParam DeliveryBatchStatus status) {
@@ -74,23 +92,23 @@ public class FreshDispatchSettlementController {
     }
 
     @PutMapping("/delivery-items/{itemId}/handover")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN', 'VENDOR')")
+    @PreAuthorize("@freshSecurity.deliversItem(principal, #itemId)")
     public ResponseEntity<DeliveryItemDto> updateHandover(
             @PathVariable Long itemId,
             @RequestBody UpdateHandoverRequest req) {
         return ResponseEntity.ok(dispatchService.updateHandover(itemId, req));
     }
 
-    // ----- Settlements -----
+    // ----- Settlements: payouts cover every community a vendor sells in, so only the platform makes them -----
 
     @PostMapping("/settlements")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<VendorSettlementDto> createSettlement(@RequestBody CreateSettlementRequest req) {
         return ResponseEntity.ok(dispatchService.createSettlement(req));
     }
 
     @GetMapping("/settlements")
-    @PreAuthorize("hasRole('ADMIN') or (#vendorId != null and @freshSecurity.hasVendorRole(#principal, #vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_ACCOUNTANT'))")
+    @PreAuthorize("hasRole('SUPER_ADMIN') or (#vendorId != null and @freshSecurity.hasVendorRole(#principal, #vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'VENDOR_ACCOUNTANT'))")
     public ResponseEntity<List<VendorSettlementDto>> getSettlements(
             @RequestParam(required = false) Long vendorId,
             @RequestParam(required = false) SettlementStatus status,
@@ -105,13 +123,13 @@ public class FreshDispatchSettlementController {
     }
 
     @PostMapping("/settlements/{id}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<VendorSettlementDto> approveSettlement(@PathVariable Long id) {
         return ResponseEntity.ok(dispatchService.approveSettlement(id));
     }
 
     @PostMapping("/settlements/{id}/process")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<VendorSettlementDto> processSettlement(
             @PathVariable Long id,
             @RequestBody ProcessSettlementRequest req) {

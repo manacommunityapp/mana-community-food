@@ -186,6 +186,9 @@ public class FreshKitchenService {
             batchNumber = "BATCH-" + dto.getProductId() + "-" + dateStr + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         }
 
+        if (batchRepository.findByBatchNumber(batchNumber).isPresent()) {
+            throw new IllegalStateException("Batch number is already in use");
+        }
         int shelfLifeHours = config.getShelfLifeHours() != null ? config.getShelfLifeHours() : 48;
         LocalDateTime expiry = dto.getExpiryDateTime() != null ? dto.getExpiryDateTime() : LocalDateTime.now().plusHours(shelfLifeHours);
 
@@ -211,11 +214,23 @@ public class FreshKitchenService {
      * Batters and Fresh Cuts MUST be stored between 2.0°C and 4.0°C.
      * Batches outside cold chain safety range will be flagged or rejected.
      */
-    @Transactional
+    @Transactional(readOnly = true)
+    public String getBatchVendorCode(String batchNumber) {
+        return batchRepository.findByBatchNumber(batchNumber)
+                .map(FoodProductionBatch::getVendorId)
+                .orElseThrow(() -> new ResourceNotFoundException("FoodProductionBatch", "batchNumber", batchNumber));
+    }
+
+    // A failed temperature check has to be saved as REJECTED even though it is reported as an error.
+    @Transactional(noRollbackFor = InvalidInputException.class)
     public ProductionBatchDto releaseBatch(String batchNumber, BatchReleaseRequest request) {
         FoodProductionBatch batch = batchRepository.findByBatchNumber(batchNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("FoodProductionBatch", "batchNumber", batchNumber));
 
+        if (batch.getBatchStatus() != BatchStatus.PLANNED && batch.getBatchStatus() != BatchStatus.IN_PRODUCTION
+                && batch.getBatchStatus() != BatchStatus.QUALITY_CHECK) {
+            throw new IllegalStateException("A batch that is " + batch.getBatchStatus() + " cannot be released");
+        }
         FreshFoodProductConfig config = productConfigRepository.findByProductId(batch.getProductId())
                 .orElse(null);
 

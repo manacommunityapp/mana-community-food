@@ -26,5 +26,6 @@ public class GroupOrderUpdate {
     private Long postedBy;
 
     @Column(name = "posted_at", nullable = false, updatable = false)
+    @Builder.Default
     private OffsetDateTime postedAt = OffsetDateTime.now();
 }

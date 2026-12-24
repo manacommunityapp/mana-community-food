@@ -6,6 +6,7 @@ import com.manacommunity.api.fresh.catalog.repository.*;
 import com.manacommunity.api.fresh.vendor.model.FreshVendorCapabilityType;
 import com.manacommunity.api.vendor.commerce.model.VendorProduct;
 import com.manacommunity.api.vendor.commerce.repository.VendorProductRepository;
+import com.manacommunity.common.user.repository.AppUserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ public class FreshCatalogService {
     private final FreshProductNutritionRepository nutritionRepository;
     private final FreshProductAllergenRepository allergenRepository;
     private final FreshProductPricingRepository pricingRepository;
+    private final AppUserRepository userRepository;
     private final FreshProductCatalogProfileRepository catalogProfileRepository;
 
     // ---- Catalog Profile ----
@@ -142,7 +144,11 @@ public class FreshCatalogService {
         VendorProduct product = vendorProductRepository.findById(request.getVendorProductId())
                 .orElseThrow(() -> new IllegalArgumentException("Product not found"));
 
-        BigDecimal commPct = request.getManaCommissionPct() != null ? request.getManaCommissionPct() : BigDecimal.valueOf(10);
+        BigDecimal commPct = request.getManaCommissionPct() != null
+                ? request.getManaCommissionPct()
+                : pricingRepository.findActiveByProductId(product.getId())
+                        .map(FreshProductPricing::getManaCommissionPct)
+                        .orElse(BigDecimal.valueOf(10));
         BigDecimal delivery = request.getDeliveryFee() != null ? request.getDeliveryFee() : BigDecimal.ZERO;
         BigDecimal packaging = request.getPackagingFee() != null ? request.getPackagingFee() : BigDecimal.ZERO;
         BigDecimal gst = request.getGstRatePct() != null ? request.getGstRatePct() : BigDecimal.valueOf(5);
@@ -150,9 +156,7 @@ public class FreshCatalogService {
         BigDecimal sellingPrice = FreshProductPricing.computeSellingPrice(
                 request.getVendorCostPrice(), commPct, delivery, packaging, gst);
 
-        // Deactivate previous active pricing
-        pricingRepository.findActiveByProductId(product.getId())
-                .ifPresent(prev -> { prev.setIsActive(false); pricingRepository.save(prev); });
+        // A proposal: the current price stays in force until an admin approves this one.
 
         FreshProductPricing pricing = FreshProductPricing.builder()
                 .vendorProduct(product)
@@ -164,7 +168,7 @@ public class FreshCatalogService {
                 .packagingFee(packaging)
                 .gstRatePct(gst)
                 .residentSellingPrice(sellingPrice)
-                .isActive(true)
+                .isActive(false)
                 .adminApproved(false)
                 .build();
         pricingRepository.save(pricing);
@@ -177,6 +181,12 @@ public class FreshCatalogService {
                 .orElse(null);
     }
 
+    public FreshProductPricingDto getPricing(Long pricingId) {
+        return pricingRepository.findById(pricingId)
+                .map(this::toPricingDto)
+                .orElseThrow(() -> new IllegalArgumentException("Pricing record not found: " + pricingId));
+    }
+
     public List<FreshProductPricingDto> getPendingAdminApproval() {
         return pricingRepository.findPendingAdminApproval().stream()
                 .map(this::toPricingDto).collect(Collectors.toList());
@@ -186,7 +196,12 @@ public class FreshCatalogService {
     public FreshProductPricingDto approvePricing(Long pricingId, Long approvedByUserId) {
         FreshProductPricing pricing = pricingRepository.findById(pricingId)
                 .orElseThrow(() -> new IllegalArgumentException("Pricing record not found: " + pricingId));
+        pricingRepository.findActiveByProductId(pricing.getVendorProduct().getId())
+                .filter(prev -> !prev.getId().equals(pricing.getId()))
+                .ifPresent(prev -> { prev.setIsActive(false); pricingRepository.saveAndFlush(prev); });
+        pricing.setIsActive(true);
         pricing.setAdminApproved(true);
+        pricing.setAdminApprovedBy(userRepository.getReferenceById(approvedByUserId));
         pricing.setAdminApprovedAt(java.time.Instant.now());
         pricingRepository.save(pricing);
         return toPricingDto(pricing);

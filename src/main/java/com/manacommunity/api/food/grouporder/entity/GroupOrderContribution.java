@@ -31,14 +31,17 @@ public class GroupOrderContribution {
     private BigDecimal totalAmount;
 
     @Column(name = "payment_status", nullable = false, length = 30)
+    @Builder.Default
     private String paymentStatus = "PENDING";
 
     @Column(name = "payment_ref", length = 200)
     private String paymentRef;
 
     @Column(name = "collection_status", nullable = false, length = 30)
+    @Builder.Default
     private String collectionStatus = "PENDING";
 
     @Column(name = "joined_at", nullable = false, updatable = false)
+    @Builder.Default
     private OffsetDateTime joinedAt = OffsetDateTime.now();
 }

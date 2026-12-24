@@ -3,7 +3,9 @@ package com.manacommunity.api.food.controller;
 import com.manacommunity.api.food.model.FoodRestaurant;
 import com.manacommunity.api.food.model.MenuCategory;
 import com.manacommunity.api.food.model.MenuItem;
+import com.manacommunity.api.food.security.FoodAccess;
 import com.manacommunity.api.food.service.FoodRestaurantService;
+import com.manacommunity.common.security.TenantAccessGuard;
 import com.manacommunity.common.user.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -21,19 +23,22 @@ import java.util.Map;
 public class FoodRestaurantController {
 
     private final FoodRestaurantService restaurantService;
+    private final FoodAccess foodAccess;
 
     @GetMapping
     public ResponseEntity<Page<FoodRestaurant>> getRestaurants(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Long communityId = principal != null ? principal.getCommunityId() : null;
+        Long communityId = TenantAccessGuard.ownCommunityId(principal);
         return ResponseEntity.ok(restaurantService.getRestaurants(page, size, communityId));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<FoodRestaurant> getRestaurantById(@PathVariable Long id) {
-        return ResponseEntity.ok(restaurantService.getRestaurantById(id));
+    public ResponseEntity<FoodRestaurant> getRestaurantById(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(foodAccess.visibleRestaurant(principal, id));
     }
 
     @GetMapping("/mine")
@@ -45,60 +50,80 @@ public class FoodRestaurantController {
     public ResponseEntity<FoodRestaurant> createRestaurant(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestBody FoodRestaurant restaurant) {
+        // A resident's kitchen stays hidden until a community admin approves it.
+        restaurant.setCommunityId(TenantAccessGuard.ownCommunityId(principal));
+        restaurant.setStatus(TenantAccessGuard.isManager(principal) ? "APPROVED" : "PENDING");
         return ResponseEntity.ok(restaurantService.createRestaurant(restaurant, principal.getId()));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<FoodRestaurant> updateRestaurant(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @RequestBody FoodRestaurant restaurant) {
+        foodAccess.managedRestaurant(principal, id);
         return ResponseEntity.ok(restaurantService.updateRestaurant(id, restaurant));
     }
 
     @PatchMapping("/{id}/status")
     @PreAuthorize("hasAnyRole('ADMIN','SUPER_ADMIN')")
     public ResponseEntity<FoodRestaurant> updateRestaurantStatus(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @RequestBody Map<String, String> body) {
+        TenantAccessGuard.assertManagerOf(principal, restaurantService.getRestaurantById(id).getCommunityId());
         String status = body.get("status");
         return ResponseEntity.ok(restaurantService.updateRestaurantStatus(id, status));
     }
 
     @GetMapping("/featured")
-    public ResponseEntity<List<FoodRestaurant>> getFeaturedRestaurants() {
-        return ResponseEntity.ok(restaurantService.getFeaturedRestaurants());
+    public ResponseEntity<List<FoodRestaurant>> getFeaturedRestaurants(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(restaurantService.getFeaturedRestaurants(TenantAccessGuard.ownCommunityId(principal)));
     }
 
     @GetMapping("/{restaurantId}/categories")
-    public ResponseEntity<List<MenuCategory>> getCategories(@PathVariable Long restaurantId) {
+    public ResponseEntity<List<MenuCategory>> getCategories(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long restaurantId) {
+        foodAccess.visibleRestaurant(principal, restaurantId);
         return ResponseEntity.ok(restaurantService.getCategories(restaurantId));
     }
 
     @PostMapping("/{restaurantId}/categories")
     public ResponseEntity<MenuCategory> createCategory(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long restaurantId,
             @RequestBody MenuCategory category) {
+        foodAccess.managedRestaurant(principal, restaurantId);
         return ResponseEntity.ok(restaurantService.createCategory(restaurantId, category));
     }
 
     @GetMapping("/{restaurantId}/menu")
     public ResponseEntity<Page<MenuItem>> getMenuItems(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long restaurantId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) Long categoryId) {
+        foodAccess.visibleRestaurant(principal, restaurantId);
         return ResponseEntity.ok(restaurantService.getMenuItems(restaurantId, page, size, categoryId));
     }
 
     @PostMapping("/{restaurantId}/menu")
     public ResponseEntity<MenuItem> createMenuItem(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long restaurantId,
             @RequestBody MenuItem item) {
+        foodAccess.managedRestaurant(principal, restaurantId);
         return ResponseEntity.ok(restaurantService.createMenuItem(restaurantId, item));
     }
 
     @GetMapping("/{restaurantId}/combos")
-    public ResponseEntity<List<MenuItem>> getCombos(@PathVariable Long restaurantId) {
+    public ResponseEntity<List<MenuItem>> getCombos(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long restaurantId) {
+        foodAccess.visibleRestaurant(principal, restaurantId);
         return ResponseEntity.ok(restaurantService.getCombos(restaurantId));
     }
 }

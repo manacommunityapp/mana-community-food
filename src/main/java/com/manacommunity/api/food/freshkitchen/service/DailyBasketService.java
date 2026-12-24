@@ -1,7 +1,10 @@
 package com.manacommunity.api.food.freshkitchen.service;
 
 import com.manacommunity.api.exception.InvalidInputException;
+import com.manacommunity.api.fresh.security.FreshSecurityEvaluator;
 import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.exception.UnauthorizedActionException;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.api.food.freshkitchen.dto.BasketItemRequest;
 import com.manacommunity.api.food.freshkitchen.dto.DailyBasketDto;
 import com.manacommunity.api.food.freshkitchen.dto.DailyBasketItemDto;
@@ -9,6 +12,7 @@ import com.manacommunity.api.food.freshkitchen.dto.DeliveryPassDto;
 import com.manacommunity.api.food.freshkitchen.dto.HandoverVerifyRequest;
 import com.manacommunity.api.food.freshkitchen.dto.VacationPauseRequest;
 import com.manacommunity.api.food.freshkitchen.model.*;
+import com.manacommunity.api.food.freshkitchen.repository.BreakfastComboRepository;
 import com.manacommunity.api.food.freshkitchen.repository.DailyBasketItemRepository;
 import com.manacommunity.api.food.freshkitchen.repository.DailyBasketOrderRepository;
 import com.manacommunity.api.food.freshkitchen.repository.DailyBasketRepository;
@@ -42,6 +46,8 @@ public class DailyBasketService {
     private final CommunityRepository communityRepository;
     private final DailyBasketOrderRepository dailyBasketOrderRepository;
     private final VendorProductionCapacityService capacityService;
+    private final BreakfastComboRepository comboRepository;
+    private final FreshSecurityEvaluator freshSecurity;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -105,17 +111,24 @@ public class DailyBasketService {
                     return basketRepository.findByUserIdAndCommunityId(userId, communityId).orElseThrow();
                 });
 
-        FreshFoodProductConfig config = productConfigRepository.findByProductId(request.getProductId())
-                .orElse(null);
-
-        String productName = config != null ? config.getName() : request.getProductName();
-        if (productName == null || productName.isBlank()) {
-            productName = request.getProductId();
+        // Name and price come from the catalogue, never from the request: basket orders are generated as paid.
+        String productName;
+        BigDecimal unitPrice;
+        FoodCategory category = request.getCategory() != null ? request.getCategory() : FoodCategory.BATTER;
+        ExecutionMode mode = request.getExecutionMode() != null ? request.getExecutionMode() : ExecutionMode.DAILY_BASKET;
+        FreshFoodProductConfig config = productConfigRepository
+                .findByProductIdAndIsActiveTrue(request.getProductId()).orElse(null);
+        if (config != null) {
+            productName = config.getName();
+            unitPrice = config.getUnitPrice();
+            category = config.getCategory();
+            mode = config.getExecutionMode();
+        } else {
+            BreakfastCombo combo = comboRepository.findByComboCodeAndIsActiveTrue(request.getProductId())
+                    .orElseThrow(() -> new InvalidInputException("Product is not in the catalogue: " + request.getProductId()));
+            productName = combo.getName();
+            unitPrice = combo.getDiscountedPrice() != null ? combo.getDiscountedPrice() : combo.getBasePrice();
         }
-
-        BigDecimal unitPrice = config != null ? config.getUnitPrice() : (request.getUnitPrice() != null ? request.getUnitPrice() : BigDecimal.ZERO);
-        FoodCategory category = config != null ? config.getCategory() : (request.getCategory() != null ? request.getCategory() : FoodCategory.BATTER);
-        ExecutionMode mode = config != null ? config.getExecutionMode() : (request.getExecutionMode() != null ? request.getExecutionMode() : ExecutionMode.DAILY_BASKET);
 
         DailyBasketItem item = DailyBasketItem.builder()
                 .basket(basket)
@@ -335,7 +348,7 @@ public class DailyBasketService {
     }
 
     @Transactional(readOnly = true)
-    public DeliveryPassDto lookupOrderByTokenOrNumber(String tokenOrNumber) {
+    public DeliveryPassDto lookupOrderByTokenOrNumber(String tokenOrNumber, UserPrincipal principal) {
         if (tokenOrNumber == null || tokenOrNumber.isBlank()) {
             throw new InvalidInputException("Order number or QR token is required for lookup");
         }
@@ -352,15 +365,27 @@ public class DailyBasketService {
         }
 
         DailyBasketOrder order = orderOpt.orElseThrow(() -> new ResourceNotFoundException("DailyBasketOrder not found with: " + tokenOrNumber));
+        if (!principal.getId().equals(order.getBuyerId())) {
+            assertDelivers(principal, order);
+        }
+
         DeliveryPassDto dto = DeliveryPassDto.fromEntity(order);
         // Security: Never expose the handover OTP to the runner lookup endpoint.
         // The OTP is only revealed to the buyer via getTodayDeliveryPass().
+        // Neither is the QR token: order numbers are predictable, and the token alone confirms a delivery.
         dto.setHandoverOtp(null);
+        dto.setQrToken(null);
         return dto;
     }
 
+    private void assertDelivers(UserPrincipal principal, DailyBasketOrder order) {
+        if (!freshSecurity.deliversBasket(principal, order.getVendorId(), order.getCommunityId())) {
+            throw new UnauthorizedActionException("Access denied: you do not deliver this order");
+        }
+    }
+
     @Transactional
-    public DeliveryPassDto verifyDeliveryHandover(HandoverVerifyRequest request) {
+    public DeliveryPassDto verifyDeliveryHandover(HandoverVerifyRequest request, UserPrincipal principal) {
         if ((request.getQrToken() == null || request.getQrToken().isBlank()) &&
             (request.getOrderNumber() == null || request.getOrderNumber().isBlank())) {
             throw new InvalidInputException("Either QR token or order number must be provided for delivery verification");
@@ -376,6 +401,11 @@ public class DailyBasketService {
 
         if (order == null) {
             throw new ResourceNotFoundException("Active Delivery Order not found: " + (request.getQrToken() != null ? request.getQrToken() : request.getOrderNumber()));
+        }
+
+        assertDelivers(principal, order);
+        if ("CANCELLED".equals(order.getStatus()) || "DELIVERED".equals(order.getStatus())) {
+            throw new IllegalStateException("Order is already " + order.getStatus());
         }
 
         // Security: Delivery MUST be verified by either the correct OTP or the matching QR token.
@@ -402,7 +432,10 @@ public class DailyBasketService {
         DailyBasketOrder saved = dailyBasketOrderRepository.save(order);
         log.info("Morning daily basket order {} successfully DELIVERED and escrow unlocked via runner handover.", saved.getOrderNumber());
 
-        return DeliveryPassDto.fromEntity(saved);
+        DeliveryPassDto pass = DeliveryPassDto.fromEntity(saved);
+        pass.setHandoverOtp(null);
+        pass.setQrToken(null);
+        return pass;
     }
 
     @Transactional(readOnly = true)

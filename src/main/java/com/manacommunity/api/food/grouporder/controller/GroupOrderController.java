@@ -4,9 +4,8 @@ import com.manacommunity.api.food.grouporder.dto.*;
 import com.manacommunity.api.food.grouporder.entity.*;
 import com.manacommunity.api.food.grouporder.service.GroupOrderService;
 import com.manacommunity.common.dto.ApiResponse;
-import com.manacommunity.common.user.model.AppUser;
+import com.manacommunity.common.security.TenantAccessGuard;
 import com.manacommunity.common.user.security.UserPrincipal;
-import com.manacommunity.api.user.service.LoggedInUserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -24,7 +23,6 @@ import java.util.List;
 public class GroupOrderController {
 
     private final GroupOrderService groupOrderService;
-    private final LoggedInUserService loggedInUserService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<Page<GroupOrder>>> listOrders(
@@ -32,9 +30,8 @@ public class GroupOrderController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String status,
             @PageableDefault(size = 20) Pageable pageable) {
-        AppUser user = loggedInUserService.resolve(principal);
         Page<GroupOrder> page = groupOrderService.getOpenOrders(
-                user.getCommunity().getId(), category, status, pageable);
+                TenantAccessGuard.ownCommunityId(principal), category, status, pageable);
         return ResponseEntity.ok(ApiResponse.success(page));
     }
 
@@ -42,34 +39,35 @@ public class GroupOrderController {
     public ResponseEntity<ApiResponse<GroupOrder>> create(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody CreateGroupOrderRequest req) {
-        AppUser user = loggedInUserService.resolve(principal);
         GroupOrder created = groupOrderService.createGroupOrder(
-                user.getCommunity().getId(), user.getId(), req);
+                TenantAccessGuard.ownCommunityId(principal), principal.getId(), req);
         return ResponseEntity.ok(ApiResponse.success("Group order created", created));
     }
 
     @GetMapping("/my-joined")
     public ResponseEntity<ApiResponse<List<GroupOrderContribution>>> myJoined(
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getMyJoined(user.getId())));
+        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getMyJoined(principal.getId())));
     }
 
     @GetMapping("/my-organised")
     public ResponseEntity<ApiResponse<List<GroupOrder>>> myOrganised(
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getMyOrganised(user.getId())));
+        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getMyOrganised(principal.getId())));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<GroupOrder>> getOrder(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getOrder(id)));
+    public ResponseEntity<ApiResponse<GroupOrder>> getOrder(
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getOrder(id, principal)));
     }
 
     @GetMapping("/{id}/updates")
-    public ResponseEntity<ApiResponse<List<GroupOrderUpdate>>> getUpdates(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getUpdates(id)));
+    public ResponseEntity<ApiResponse<List<GroupOrderUpdate>>> getUpdates(
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.success(groupOrderService.getUpdates(id, principal)));
     }
 
     @PostMapping("/{id}/join")
@@ -77,8 +75,7 @@ public class GroupOrderController {
             @PathVariable Long id,
             @Valid @RequestBody JoinGroupOrderRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        GroupOrderContribution contribution = groupOrderService.joinGroupOrder(id, user.getId(), req.getQuantity());
+        GroupOrderContribution contribution = groupOrderService.joinGroupOrder(id, principal, req.getQuantity());
         return ResponseEntity.ok(ApiResponse.success("Joined group order", contribution));
     }
 
@@ -86,8 +83,7 @@ public class GroupOrderController {
     public ResponseEntity<ApiResponse<Void>> leave(
             @PathVariable Long id,
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        groupOrderService.leaveGroupOrder(id, user.getId());
+        groupOrderService.leaveGroupOrder(id, principal);
         return ResponseEntity.ok(ApiResponse.success("Left group order", null));
     }
 
@@ -96,8 +92,7 @@ public class GroupOrderController {
             @PathVariable Long id,
             @Valid @RequestBody CloseGroupOrderRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        GroupOrder order = groupOrderService.closeAndOrder(id, user.getId(), req);
+        GroupOrder order = groupOrderService.closeAndOrder(id, principal, req);
         return ResponseEntity.ok(ApiResponse.success("Order placed with vendor", order));
     }
 
@@ -106,8 +101,7 @@ public class GroupOrderController {
             @PathVariable Long id,
             @Valid @RequestBody CancelGroupOrderRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        groupOrderService.cancel(id, user.getId(), req.getReason());
+        groupOrderService.cancel(id, principal, req.getReason());
         return ResponseEntity.ok(ApiResponse.success("Order cancelled", null));
     }
 
@@ -116,8 +110,7 @@ public class GroupOrderController {
             @PathVariable Long id,
             @Valid @RequestBody PostUpdateRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        GroupOrderUpdate update = groupOrderService.postUpdate(id, user.getId(), req);
+        GroupOrderUpdate update = groupOrderService.postUpdate(id, principal, req);
         return ResponseEntity.ok(ApiResponse.success("Update posted", update));
     }
 
@@ -125,8 +118,7 @@ public class GroupOrderController {
     public ResponseEntity<ApiResponse<Void>> confirmCollection(
             @PathVariable Long id,
             @AuthenticationPrincipal UserPrincipal principal) {
-        AppUser user = loggedInUserService.resolve(principal);
-        groupOrderService.confirmCollection(id, user.getId());
+        groupOrderService.confirmCollection(id, principal);
         return ResponseEntity.ok(ApiResponse.success("Collection confirmed", null));
     }
 }

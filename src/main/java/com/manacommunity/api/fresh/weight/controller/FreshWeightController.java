@@ -3,6 +3,7 @@ package com.manacommunity.api.fresh.weight.controller;
 import com.manacommunity.api.fresh.weight.dto.RecordWeightRequest;
 import com.manacommunity.api.fresh.weight.dto.WeightAdjustmentDto;
 import com.manacommunity.api.fresh.weight.service.FreshWeightAdjustmentService;
+import com.manacommunity.api.fresh.security.FreshSecurityEvaluator;
 import com.manacommunity.common.user.security.UserPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -16,12 +17,14 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/fresh/weight")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN', 'VENDOR')")
+@PreAuthorize("denyAll()") // every endpoint names its own rule
 public class FreshWeightController {
 
     private final FreshWeightAdjustmentService weightAdjustmentService;
+    private final FreshSecurityEvaluator freshSecurity;
 
     @PostMapping("/adjust")
+    @PreAuthorize("@freshSecurity.handlesFulfilmentItem(principal, #req.fulfilmentItemId)")
     public ResponseEntity<WeightAdjustmentDto> recordActualWeight(
             @Valid @RequestBody RecordWeightRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -32,11 +35,18 @@ public class FreshWeightController {
     }
 
     @GetMapping("/order/{orderId}")
-    public ResponseEntity<List<WeightAdjustmentDto>> getAdjustmentsByOrder(@PathVariable Long orderId) {
-        return ResponseEntity.ok(weightAdjustmentService.getAdjustmentsByOrder(orderId));
+    @PreAuthorize("@freshSecurity.handlesOrder(principal, #orderId) or @freshSecurity.isBuyer(principal, #orderId)")
+    public ResponseEntity<List<WeightAdjustmentDto>> getAdjustmentsByOrder(
+            @PathVariable Long orderId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        boolean buyer = freshSecurity.isBuyer(principal, orderId);
+        return ResponseEntity.ok(weightAdjustmentService.getAdjustmentsByOrder(orderId).stream()
+                .filter(a -> buyer || freshSecurity.handlesFulfilmentItem(principal, a.getFulfilmentItemId()))
+                .toList());
     }
 
     @GetMapping("/item/{itemId}")
+    @PreAuthorize("@freshSecurity.handlesFulfilmentItem(principal, #itemId)")
     public ResponseEntity<List<WeightAdjustmentDto>> getAdjustmentsByItem(@PathVariable Long itemId) {
         return ResponseEntity.ok(weightAdjustmentService.getAdjustmentsByItem(itemId));
     }

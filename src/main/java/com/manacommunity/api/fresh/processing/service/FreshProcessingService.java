@@ -49,6 +49,7 @@ public class FreshProcessingService {
                 .orElseThrow(() -> new IllegalArgumentException("Vendor not found: " + req.getVendorId()));
         VendorProduct product = vendorProductRepository.findById(req.getOutputProductId())
                 .orElseThrow(() -> new IllegalArgumentException("Product not found: " + req.getOutputProductId()));
+        requireOwnProduct(vendor, product);
 
         FreshProcessingRecipe recipe = FreshProcessingRecipe.builder()
                 .vendor(vendor)
@@ -81,10 +82,13 @@ public class FreshProcessingService {
                 .orElseThrow(() -> new IllegalArgumentException("Vendor not found"));
         VendorProduct product = vendorProductRepository.findById(req.getVendorProductId())
                 .orElseThrow(() -> new IllegalArgumentException("Product not found"));
+        requireOwnProduct(vendor, product);
 
         FreshProcessingRecipe recipe = null;
         if (req.getRecipeId() != null) {
-            recipe = recipeRepository.findById(req.getRecipeId()).orElse(null);
+            recipe = recipeRepository.findById(req.getRecipeId())
+                    .filter(r -> r.getVendor().getId().equals(vendor.getId()))
+                    .orElseThrow(() -> new IllegalArgumentException("Recipe not found for this vendor"));
         }
 
         String batchNumber = "BATCH-" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"))
@@ -112,8 +116,8 @@ public class FreshProcessingService {
                 .notes(req.getNotes())
                 .build();
 
-        batchRepository.save(batch);
-        return toBatchDto(batch);
+        // The preset version makes save() merge, so the generated id is only on the returned copy.
+        return toBatchDto(batchRepository.save(batch));
     }
 
     @Transactional
@@ -270,6 +274,12 @@ public class FreshProcessingService {
     }
 
     // ----- DTO Mappers -----
+
+    private static void requireOwnProduct(VmsVendor vendor, VendorProduct product) {
+        if (product.getVendor() == null || !vendor.getId().equals(product.getVendor().getId())) {
+            throw new IllegalArgumentException("Product does not belong to this vendor");
+        }
+    }
 
     private RecipeDto toRecipeDto(FreshProcessingRecipe r) {
         return RecipeDto.builder()

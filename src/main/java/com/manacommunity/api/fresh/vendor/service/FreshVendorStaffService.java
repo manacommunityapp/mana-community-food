@@ -1,7 +1,11 @@
 package com.manacommunity.api.fresh.vendor.service;
 
 import com.manacommunity.api.exception.InvalidInputException;
+import com.manacommunity.api.fresh.security.FreshSecurityEvaluator;
 import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.exception.UnauthorizedActionException;
+import com.manacommunity.common.security.TenantAccessGuard;
+import com.manacommunity.common.user.security.UserPrincipal;
 import com.manacommunity.api.fresh.vendor.dto.InviteStaffRequest;
 import com.manacommunity.api.fresh.vendor.dto.VendorStaffDto;
 import com.manacommunity.api.fresh.vendor.model.FreshVendorStaff;
@@ -26,16 +30,29 @@ public class FreshVendorStaffService {
     private final FreshVendorStaffRepository staffRepository;
     private final VmsVendorRepository vendorRepository;
     private final AppUserRepository userRepository;
+    private final FreshSecurityEvaluator freshSecurity;
 
     @Transactional
-    public VendorStaffDto assignOrUpdateStaff(InviteStaffRequest request, Long invitingUserId) {
+    public VendorStaffDto assignOrUpdateStaff(InviteStaffRequest request, UserPrincipal inviter) {
         VmsVendor vendor = vendorRepository.findById(request.getVendorId())
                 .orElseThrow(() -> new ResourceNotFoundException("VmsVendor", String.valueOf(request.getVendorId())));
 
         AppUser targetUser = userRepository.findById(request.getUserId())
                 .orElseThrow(() -> new ResourceNotFoundException("AppUser", String.valueOf(request.getUserId())));
 
-        AppUser invitingUser = invitingUserId != null ? userRepository.findById(invitingUserId).orElse(null) : null;
+        AppUser invitingUser = userRepository.findById(inviter.getId()).orElse(null);
+        boolean managesOwners = freshSecurity.hasVendorRole(inviter, vendor.getId(), VendorStaffRole.VENDOR_OWNER.name());
+        boolean isOwner = staffRepository.existsByVendorIdAndUserIdAndVendorRoleAndIsActiveTrue(
+                vendor.getId(), targetUser.getId(), VendorStaffRole.VENDOR_OWNER);
+        if (!managesOwners && (isOwner || request.getVendorRole() == VendorStaffRole.VENDOR_OWNER)) {
+            throw new UnauthorizedActionException("Access denied: only an owner can appoint or change an owner");
+        }
+        // The response carries contact details, so vendor staff cannot add (and read) people from anywhere.
+        if (!TenantAccessGuard.isSuperAdmin(inviter)
+                && (targetUser.getCommunity() == null || vendor.getCommunity() == null
+                || !vendor.getCommunity().getId().equals(targetUser.getCommunity().getId()))) {
+            throw new UnauthorizedActionException("Access denied: this person is not in the vendor's community");
+        }
 
         FreshVendorStaff staff = staffRepository.findByVendorIdAndUserId(vendor.getId(), targetUser.getId())
                 .orElseGet(() -> FreshVendorStaff.builder()

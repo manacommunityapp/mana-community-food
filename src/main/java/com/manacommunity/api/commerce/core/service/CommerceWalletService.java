@@ -41,7 +41,8 @@ public class CommerceWalletService {
         return toDto(wallet, false);
     }
 
-    @Transactional
+    // Callers may catch "insufficient balance" and carry on; nothing has been written at that point.
+    @Transactional(noRollbackFor = IllegalStateException.class)
     public CommerceWalletDto debit(AppUser user, BigDecimal amount, String referenceId, String description) {
         if (amount.compareTo(BigDecimal.ZERO) <= 0) throw new IllegalArgumentException("Amount must be positive.");
         CommerceWallet wallet = getWallet(user);

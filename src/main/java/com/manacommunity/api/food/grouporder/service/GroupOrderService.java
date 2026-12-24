@@ -3,6 +3,10 @@ package com.manacommunity.api.food.grouporder.service;
 import com.manacommunity.api.food.grouporder.dto.*;
 import com.manacommunity.api.food.grouporder.entity.*;
 import com.manacommunity.api.food.grouporder.repository.*;
+import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.exception.UnauthorizedActionException;
+import com.manacommunity.common.security.TenantAccessGuard;
+import com.manacommunity.common.user.security.UserPrincipal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,8 +57,12 @@ public class GroupOrderService {
     }
 
     @Transactional
-    public GroupOrderContribution joinGroupOrder(Long groupOrderId, Long residentId, int quantity) {
-        GroupOrder order = findOpenOrder(groupOrderId);
+    public GroupOrderContribution joinGroupOrder(Long groupOrderId, UserPrincipal principal, int quantity) {
+        if (quantity < 1) {
+            throw new IllegalArgumentException("quantity must be at least 1");
+        }
+        Long residentId = principal.getId();
+        GroupOrder order = findOpenOrder(groupOrderId, principal);
         if (order.getMaxQuantity() != null) {
             int available = order.getMaxQuantity() - order.getTotalCommitted();
             if (quantity > available) {
@@ -85,9 +93,9 @@ public class GroupOrderService {
     }
 
     @Transactional
-    public void leaveGroupOrder(Long groupOrderId, Long residentId) {
-        GroupOrder order = groupOrderRepository.findById(groupOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+    public void leaveGroupOrder(Long groupOrderId, UserPrincipal principal) {
+        Long residentId = principal.getId();
+        GroupOrder order = getOrder(groupOrderId, principal);
         if ("ORDERED".equals(order.getStatus()) || "DELIVERED".equals(order.getStatus())) {
             throw new IllegalStateException("Cannot leave after order has been placed");
         }
@@ -104,12 +112,12 @@ public class GroupOrderService {
     }
 
     @Transactional
-    public GroupOrder closeAndOrder(Long groupOrderId, Long organizerId,
+    public GroupOrder closeAndOrder(Long groupOrderId, UserPrincipal principal,
                                    CloseGroupOrderRequest req) {
-        GroupOrder order = groupOrderRepository.findById(groupOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+        Long organizerId = principal.getId();
+        GroupOrder order = getOrder(groupOrderId, principal);
         if (!order.getOrganizerId().equals(organizerId)) {
-            throw new IllegalStateException("Only the organizer can place the order");
+            throw new UnauthorizedActionException("Only the organizer can place the order");
         }
         if (!"MIN_REACHED".equals(order.getStatus()) && !"OPEN".equals(order.getStatus())) {
             throw new IllegalStateException("Order cannot be closed in status " + order.getStatus());
@@ -135,9 +143,9 @@ public class GroupOrderService {
     }
 
     @Transactional
-    public void confirmCollection(Long groupOrderId, Long residentId) {
-        GroupOrder order = groupOrderRepository.findById(groupOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+    public void confirmCollection(Long groupOrderId, UserPrincipal principal) {
+        Long residentId = principal.getId();
+        GroupOrder order = getOrder(groupOrderId, principal);
         if (!"ORDERED".equals(order.getStatus()) && !"DELIVERED".equals(order.getStatus())) {
             throw new IllegalStateException("Order not yet placed");
         }
@@ -158,9 +166,12 @@ public class GroupOrderService {
     }
 
     @Transactional
-    public void cancel(Long groupOrderId, Long actorId, String reason) {
-        GroupOrder order = groupOrderRepository.findById(groupOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+    public void cancel(Long groupOrderId, UserPrincipal principal, String reason) {
+        Long actorId = principal.getId();
+        GroupOrder order = getOrder(groupOrderId, principal);
+        if (!actorId.equals(order.getOrganizerId()) && !TenantAccessGuard.isManagerOf(principal, order.getCommunityId())) {
+            throw new UnauthorizedActionException("Only the organizer or a community admin can cancel the order");
+        }
         if ("DELIVERED".equals(order.getStatus()) || "CANCELLED".equals(order.getStatus())) {
             throw new IllegalStateException("Cannot cancel order in status " + order.getStatus());
         }
@@ -181,12 +192,12 @@ public class GroupOrderService {
     }
 
     @Transactional
-    public GroupOrderUpdate postUpdate(Long groupOrderId, Long organizerId,
+    public GroupOrderUpdate postUpdate(Long groupOrderId, UserPrincipal principal,
                                       PostUpdateRequest req) {
-        GroupOrder order = groupOrderRepository.findById(groupOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+        Long organizerId = principal.getId();
+        GroupOrder order = getOrder(groupOrderId, principal);
         if (!order.getOrganizerId().equals(organizerId)) {
-            throw new IllegalStateException("Only the organizer can post updates");
+            throw new UnauthorizedActionException("Only the organizer can post updates");
         }
         return recordUpdate(groupOrderId, organizerId, req.getUpdateType(), req.getMessage());
     }
@@ -210,25 +221,27 @@ public class GroupOrderService {
         return groupOrderRepository.findByOrganizerId(organizerId);
     }
 
-    public GroupOrder getOrder(Long id) {
-        return groupOrderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+    public GroupOrder getOrder(Long id, UserPrincipal principal) {
+        GroupOrder order = groupOrderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Group order not found"));
+        TenantAccessGuard.assertSameCommunity(principal, order.getCommunityId());
+        return order;
     }
 
-    public List<GroupOrderUpdate> getUpdates(Long groupOrderId) {
+    public List<GroupOrderUpdate> getUpdates(Long groupOrderId, UserPrincipal principal) {
+        getOrder(groupOrderId, principal);
         return updateRepository.findByGroupOrderIdOrderByPostedAtAsc(groupOrderId);
     }
 
     // ── private helpers ───────────────────────────────────────────────────────
 
-    private GroupOrder findOpenOrder(Long groupOrderId) {
-        GroupOrder order = groupOrderRepository.findById(groupOrderId)
-                .orElseThrow(() -> new IllegalArgumentException("Group order not found"));
+    private GroupOrder findOpenOrder(Long groupOrderId, UserPrincipal principal) {
+        GroupOrder order = getOrder(groupOrderId, principal);
         if ("ORDERED".equals(order.getStatus()) || "DELIVERED".equals(order.getStatus())
                 || "CANCELLED".equals(order.getStatus())) {
             throw new IllegalStateException("Group order is no longer accepting contributions");
         }
-        if (order.getClosesAt().isBefore(OffsetDateTime.now())) {
+        if (order.getClosesAt() != null && order.getClosesAt().isBefore(OffsetDateTime.now())) {
             throw new IllegalStateException("Group order has closed");
         }
         return order;

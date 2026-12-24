@@ -23,10 +23,16 @@ spring:
 
 app:
   jwt:
-    secret: ${JWT_SECRET:9a4f8c2e1b6d3a7e5f8b0c4d2e9f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d3e5f}
+    secret: ${JWT_SECRET}
     expiration-ms: 86400000
   security:
     jwt:
-      secret: ${JWT_SECRET:9a4f8c2e1b6d3a7e5f8b0c4d2e9f1a3b5c7d9e1f3a5b7c9d1e3f5a7b9c1d3e5f}
+      secret: ${JWT_SECRET}
       expiration-ms: 86400000
     mock-auth-enabled: false
+  food:
+    # Numeric vendor record that runs the shared "VND-FRESH-KITCHEN" kitchen. Its active staff may plan
+    # capacity, release batches and hand over daily basket orders. Empty: platform admins only.
+    fresh-kitchen-vendor-id: ${FRESH_KITCHEN_VENDOR_ID:}
+    # Lets a platform admin create the made-up pilot communities, users and vendors. Never on in production.
+    pilot-seed-enabled: ${FOOD_PILOT_SEED_ENABLED:false}

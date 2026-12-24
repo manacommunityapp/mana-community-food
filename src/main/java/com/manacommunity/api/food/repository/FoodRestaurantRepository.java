@@ -13,6 +13,7 @@ import java.util.Optional;
 public interface FoodRestaurantRepository extends JpaRepository<FoodRestaurant, Long> {
     Page<FoodRestaurant> findByActiveTrue(Pageable pageable);
     Page<FoodRestaurant> findByCommunityIdAndActiveTrue(Long communityId, Pageable pageable);
-    List<FoodRestaurant> findByStatusAndActiveTrue(String status);
+    Page<FoodRestaurant> findByCommunityIdAndStatusAndActiveTrue(Long communityId, String status, Pageable pageable);
+    List<FoodRestaurant> findByCommunityIdAndStatusAndActiveTrue(Long communityId, String status);
     Optional<FoodRestaurant> findByOwnerId(Long ownerId);
 }

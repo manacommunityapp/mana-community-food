@@ -19,7 +19,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/fresh/vendor")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+@PreAuthorize("denyAll()") // every endpoint names its own rule
 public class FreshVendorController {
 
     private final FreshVendorCapabilityService capabilityService;
@@ -27,7 +27,7 @@ public class FreshVendorController {
     private final com.manacommunity.api.fresh.vendor.service.FreshVendorDocumentService documentService;
 
     @PostMapping("/capabilities/apply")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #request.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #request.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
     public ResponseEntity<VendorCapabilityDto> applyForCapability(
             @Valid @RequestBody ApplyCapabilityRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -35,7 +35,7 @@ public class FreshVendorController {
     }
 
     @GetMapping("/capabilities")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<List<VendorCapabilityDto>> getVendorCapabilities(
             @RequestParam Long vendorId,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -43,16 +43,15 @@ public class FreshVendorController {
     }
 
     @PostMapping("/staff")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #request.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #request.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER')")
     public ResponseEntity<VendorStaffDto> assignStaff(
             @Valid @RequestBody InviteStaffRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
-        Long invitingUserId = principal != null ? principal.getId() : null;
-        return ResponseEntity.status(HttpStatus.CREATED).body(staffService.assignOrUpdateStaff(request, invitingUserId));
+        return ResponseEntity.status(HttpStatus.CREATED).body(staffService.assignOrUpdateStaff(request, principal));
     }
 
     @GetMapping("/staff")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<List<VendorStaffDto>> getVendorStaff(
             @RequestParam Long vendorId,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -60,7 +59,7 @@ public class FreshVendorController {
     }
 
     @DeleteMapping("/staff/{staffUserId}")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #vendorId, 'VENDOR_OWNER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #vendorId, 'VENDOR_OWNER')")
     public ResponseEntity<Void> deactivateStaff(
             @RequestParam Long vendorId,
             @PathVariable Long staffUserId,
@@ -70,7 +69,7 @@ public class FreshVendorController {
     }
 
     @PostMapping("/documents")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #request.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'QUALITY_MANAGER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #request.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'QUALITY_MANAGER')")
     public ResponseEntity<VendorDocumentDto> uploadDocument(
             @Valid @RequestBody UploadVendorDocumentRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -78,7 +77,7 @@ public class FreshVendorController {
     }
 
     @GetMapping("/documents")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<List<VendorDocumentDto>> getVendorDocuments(
             @RequestParam Long vendorId,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -86,7 +85,7 @@ public class FreshVendorController {
     }
 
     @GetMapping("/dashboard/summary")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<FreshVendorDashboardSummaryDto> getDashboardSummary(
             @RequestParam Long vendorId,
             @AuthenticationPrincipal UserPrincipal principal) {

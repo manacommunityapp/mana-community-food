@@ -8,6 +8,7 @@ import com.manacommunity.api.fresh.entity.FreshProduct;
 import com.manacommunity.api.fresh.repository.FreshOrderRepository;
 import com.manacommunity.api.fresh.repository.FreshProductRepository;
 import com.manacommunity.common.dto.ApiResponse;
+import com.manacommunity.common.security.TenantAccessGuard;
 import com.manacommunity.common.user.security.UserPrincipal;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -39,10 +40,8 @@ public class FreshProductController {
     public ResponseEntity<ApiResponse<List<FreshProduct>>> listProducts(
             @RequestParam(required = false) Long communityId,
             @AuthenticationPrincipal UserPrincipal principal) {
-        Long targetCommunityId = communityId != null ? communityId : (principal != null ? principal.getCommunityId() : null);
-        List<FreshProduct> products = targetCommunityId != null
-                ? productRepository.findByCommunityIdAndActiveTrueOrderByNameAsc(targetCommunityId)
-                : productRepository.findByActiveTrueOrderByNameAsc();
+        List<FreshProduct> products = productRepository.findByCommunityIdAndActiveTrueOrderByNameAsc(
+                TenantAccessGuard.resolveCommunityId(principal, communityId));
         return ResponseEntity.ok(ApiResponse.ok(products));
     }
 
@@ -184,6 +183,10 @@ public class FreshProductController {
             @PathVariable Long id,
             @AuthenticationPrincipal UserPrincipal principal) {
         return orderRepository.findByIdAndResidentId(id, principal.getId()).map(order -> {
+            if (order.getStatus() != FreshOrder.OrderStatus.PENDING
+                    && order.getStatus() != FreshOrder.OrderStatus.CONFIRMED) {
+                throw new IllegalStateException("An order that is " + order.getStatus() + " cannot be cancelled");
+            }
             order.setStatus(FreshOrder.OrderStatus.CANCELLED);
             return ResponseEntity.ok(ApiResponse.ok(orderRepository.save(order)));
         }).orElse(ResponseEntity.notFound().build());

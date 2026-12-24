@@ -51,6 +51,14 @@ public class FreshWeightAdjustmentService {
             throw new InvalidStateTransitionException("FreshFulfilmentItem", groupStatus.name(), "WEIGHT_ADJUSTED");
         }
 
+        // Each adjustment moves the buyer's money and scales the already adjusted price, so it happens once.
+        boolean alreadySettled = weightLogRepository.findByFulfilmentItemId(item.getId()).stream()
+                .anyMatch(l -> l.getAdjustmentStatus() == WeightAdjustmentStatus.CHARGED_TO_WALLET
+                        || l.getAdjustmentStatus() == WeightAdjustmentStatus.REFUNDED_TO_WALLET);
+        if (alreadySettled) {
+            throw new IllegalStateException("The weight of this item has already been settled");
+        }
+
         CommerceOrder order = item.getFulfilmentGroup().getOrder();
         AppUser customer = order.getBuyer();
         AppUser weighedBy = req.getWeighedByUserId() != null

@@ -16,7 +16,8 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/v1/fresh/recalls")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+// A recall reaches buyers in every community and refunds them, so it is a platform decision.
+@PreAuthorize("hasRole('SUPER_ADMIN')")
 public class FreshRecallController {
 
     private final FreshRecallService recallService;

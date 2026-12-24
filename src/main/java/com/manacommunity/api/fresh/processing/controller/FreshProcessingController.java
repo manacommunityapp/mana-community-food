@@ -22,7 +22,7 @@ public class FreshProcessingController {
     // ----- Recipes -----
 
     @PostMapping("/recipes")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #req.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'PRODUCTION_MANAGER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #req.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'PRODUCTION_MANAGER')")
     public ResponseEntity<RecipeDto> createRecipe(
             @RequestBody CreateRecipeRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -30,7 +30,7 @@ public class FreshProcessingController {
     }
 
     @GetMapping("/recipes")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<List<RecipeDto>> getRecipesByVendor(
             @RequestParam Long vendorId,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -40,7 +40,7 @@ public class FreshProcessingController {
     // ----- Batches -----
 
     @PostMapping("/batches")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.hasVendorRole(#principal, #req.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'PRODUCTION_MANAGER')")
+    @PreAuthorize("@freshSecurity.hasVendorRole(#principal, #req.vendorId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'PRODUCTION_MANAGER')")
     public ResponseEntity<BatchDto> createBatch(
             @RequestBody CreateBatchRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
@@ -48,13 +48,13 @@ public class FreshProcessingController {
     }
 
     @GetMapping("/batches/{batchId}")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.handlesProcessingBatch(principal, #batchId)")
     public ResponseEntity<BatchDto> getBatch(@PathVariable Long batchId) {
         return ResponseEntity.ok(processingService.getBatch(batchId));
     }
 
     @GetMapping("/batches")
-    @PreAuthorize("hasRole('ADMIN') or @freshSecurity.isVendorStaff(#principal, #vendorId)")
+    @PreAuthorize("@freshSecurity.isVendorStaff(#principal, #vendorId)")
     public ResponseEntity<List<BatchDto>> getBatches(
             @RequestParam Long vendorId,
             @RequestParam(required = false) BatchStatus status,
@@ -66,7 +66,7 @@ public class FreshProcessingController {
     }
 
     @PutMapping("/batches/{batchId}/output")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.handlesProcessingBatch(principal, #batchId)")
     public ResponseEntity<BatchDto> recordOutput(
             @PathVariable Long batchId,
             @RequestBody RecordOutputRequest req) {
@@ -76,7 +76,7 @@ public class FreshProcessingController {
     // ----- Quality Check -----
 
     @PostMapping("/batches/{batchId}/quality-checks")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.handlesProcessingBatch(principal, #batchId)")
     public ResponseEntity<QualityCheckDto> addQualityCheck(
             @PathVariable Long batchId,
             @RequestBody AddQualityCheckRequest req,
@@ -90,7 +90,7 @@ public class FreshProcessingController {
     // ----- Batch Release Gate -----
 
     @PostMapping("/batches/{batchId}/release")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.handlesProcessingBatch(principal, #batchId, 'VENDOR_OWNER', 'VENDOR_MANAGER', 'QUALITY_MANAGER')")
     public ResponseEntity<BatchReleaseDto> releaseBatch(
             @PathVariable Long batchId,
             @RequestBody BatchReleaseRequest req,
@@ -104,7 +104,7 @@ public class FreshProcessingController {
     // ----- Temperature Log -----
 
     @PostMapping("/batches/{batchId}/temperature-logs")
-    @PreAuthorize("hasAnyRole('VENDOR', 'ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("@freshSecurity.handlesProcessingBatch(principal, #batchId)")
     public ResponseEntity<TemperatureLogDto> logTemperature(
             @PathVariable Long batchId,
             @RequestBody LogTemperatureRequest req,
