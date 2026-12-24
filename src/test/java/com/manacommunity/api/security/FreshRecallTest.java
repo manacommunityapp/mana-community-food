@@ -256,6 +256,29 @@ class FreshRecallTest extends ApiTestSupport {
     }
 
     @Test
+    void aRecallTakesTheNumberPrintedOnThePack() throws Exception {
+        bought(first);
+        String path = "/api/v1/fresh/recalls/initiate";
+        String body = "{\"vendorProductId\":" + product.getId() + ",\"batchId\":%s,\"batchNumber\":\"%s\","
+                + "\"severity\":\"MAJOR\",\"reason\":\"glass\",\"initiatedByUserId\":1}";
+        FoodProductionBatch foreign = anotherBatch();
+        foreign.setVendorId("999999999");
+        batches.save(foreign);
+
+        post(path, platformAdmin, body.formatted("null", "TYPO-1"), 404)
+                .andExpect(jsonPath("$.message").value("No batch with the number TYPO-1 was found"));
+        post(path, platformAdmin, body.formatted("null", foreign.getBatchNumber()), 400);
+        post(path, platformAdmin, body.formatted(anotherBatch().getId(), batch.getBatchNumber()), 400);
+        assertThat(batches.findById(foreign.getId()).orElseThrow().getBatchStatus())
+                .as("a refused recall must not quarantine the batch").isEqualTo(BatchStatus.RELEASED);
+
+        post(path, platformAdmin, body.formatted("null", " " + batch.getBatchNumber() + " "), 200)
+                .andExpect(jsonPath("$.batchNumber").value(batch.getBatchNumber()))
+                .andExpect(jsonPath("$.affectedOrdersCount").value(1));
+        post(path, platformAdmin, body.formatted("null", batch.getBatchNumber()), 409);
+    }
+
+    @Test
     void thePackerRecordsTheBatchSoTheRecallFindsTheBuyer() throws Exception {
         FreshFulfilmentItem item = bought(first);
         item.setBatch(null);

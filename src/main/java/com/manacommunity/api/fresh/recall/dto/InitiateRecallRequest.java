@@ -19,6 +19,9 @@ public class InitiateRecallRequest {
 
     private Long batchId;
 
+    /** The number printed on the pack; can be given instead of the batch id. */
+    private String batchNumber;
+
     @NotNull(message = "Severity is required")
     private RecallSeverity severity;
 

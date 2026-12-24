@@ -59,9 +59,16 @@ public class FreshRecallService {
                 .orElseThrow(() -> new ResourceNotFoundException("VendorProduct", req.getVendorProductId()));
 
         FoodProductionBatch batch = null;
-        if (req.getBatchId() != null) {
-            batch = batchRepository.findByIdForUpdate(req.getBatchId())
-                    .orElseThrow(() -> new ResourceNotFoundException("FoodProductionBatch", req.getBatchId()));
+        Long batchId = resolveBatchId(req);
+        if (batchId != null) {
+            batch = batchRepository.findByIdForUpdate(batchId)
+                    .orElseThrow(() -> new ResourceNotFoundException("FoodProductionBatch", batchId));
+            // Guards against a mistyped number. Shared kitchen batches carry a code, not a vendor id, so they pass.
+            if (product.getVendor() != null && batch.getVendorId().matches("\\d+")
+                    && !batch.getVendorId().equals(String.valueOf(product.getVendor().getId()))) {
+                throw new IllegalArgumentException("Batch " + batch.getBatchNumber() + " (" + batch.getProductName()
+                        + ") was not made by the vendor of " + product.getName());
+            }
             // A second recall would refund and alert the same buyers again.
             recallRepository.findByBatchId(batch.getId()).stream()
                     .filter(r -> r.getStatus() != RecallStatus.CANCELLED)
@@ -169,6 +176,20 @@ public class FreshRecallService {
                 ref, recallOrders.size(), uniqueCustomers.size(), totalRefund);
 
         return toDto(savedRecall);
+    }
+
+    private Long resolveBatchId(InitiateRecallRequest req) {
+        if (req.getBatchNumber() == null || req.getBatchNumber().isBlank()) {
+            return req.getBatchId();
+        }
+        String number = req.getBatchNumber().trim();
+        Long id = batchRepository.findByBatchNumber(number)
+                .orElseThrow(() -> new ResourceNotFoundException("No batch with the number " + number + " was found"))
+                .getId();
+        if (req.getBatchId() != null && !req.getBatchId().equals(id)) {
+            throw new IllegalArgumentException("The batch id and batch number are for different batches");
+        }
+        return id;
     }
 
     /**
