@@ -36,3 +36,12 @@ app:
     fresh-kitchen-vendor-id: ${FRESH_KITCHEN_VENDOR_ID:}
     # Lets a platform admin create the made-up pilot communities, users and vendors. Never on in production.
     pilot-seed-enabled: ${FOOD_PILOT_SEED_ENABLED:false}
+    # Nightly order generation, reminders, morning dispatch and batch expiry for daily baskets.
+    daily-basket-jobs-enabled: ${FOOD_DAILY_BASKET_JOBS_ENABLED:false}
+    # How far back a recall looks for buyers when nothing records which batch they received.
+    recall-lookback-days: ${FOOD_RECALL_LOOKBACK_DAYS:30}
+
+# Recall alerts go through the notification service; both sides need the same INTERNAL_SERVICE_KEY.
+notification:
+  service:
+    url: ${NOTIFICATION_SERVICE_URL:http://localhost:8093}

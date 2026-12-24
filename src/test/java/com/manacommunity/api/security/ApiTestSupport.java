@@ -2,6 +2,7 @@ package com.manacommunity.api.security;
 
 import com.manacommunity.api.repository.CommunityRepository;
 import com.manacommunity.common.model.Community;
+import com.manacommunity.common.notification.NotificationClient;
 import com.manacommunity.common.security.JwtTokenProvider;
 import com.manacommunity.common.user.model.AppUser;
 import com.manacommunity.common.user.repository.AppUserRepository;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -36,6 +38,8 @@ abstract class ApiTestSupport {
     @Autowired JwtTokenProvider tokens;
     @Autowired AppUserRepository users;
     @Autowired CommunityRepository communities;
+    /** Never contacts a real notification service; delivery fails unless a test says otherwise. */
+    @MockitoBean NotificationClient notificationClient;
 
     protected Community community() {
         return communities.save(Community.builder().name("C" + SEQ.incrementAndGet()).type("APARTMENT").active(true).build());

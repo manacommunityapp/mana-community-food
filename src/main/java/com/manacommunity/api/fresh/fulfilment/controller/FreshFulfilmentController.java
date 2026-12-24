@@ -1,6 +1,8 @@
 package com.manacommunity.api.fresh.fulfilment.controller;
 
 import com.manacommunity.api.fresh.fulfilment.dto.FulfilmentGroupDto;
+import com.manacommunity.api.fresh.fulfilment.dto.FulfilmentItemDto;
+import com.manacommunity.api.fresh.fulfilment.dto.RecordItemBatchRequest;
 import com.manacommunity.api.fresh.fulfilment.dto.UpdateFulfilmentGroupStatusRequest;
 import com.manacommunity.api.fresh.fulfilment.dto.VerifyHandoverRequest;
 import com.manacommunity.api.fresh.fulfilment.service.FreshFulfilmentGroupService;
@@ -60,6 +62,15 @@ public class FreshFulfilmentController {
             @Valid @RequestBody UpdateFulfilmentGroupStatusRequest req,
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(fulfilmentGroupService.updateStatus(groupId, req, principal));
+    }
+
+    @PostMapping("/items/{itemId}/batch")
+    @PreAuthorize("@freshSecurity.handlesFulfilmentItem(principal, #itemId)")
+    public ResponseEntity<FulfilmentItemDto> recordItemBatch(
+            @PathVariable Long itemId,
+            @Valid @RequestBody RecordItemBatchRequest req,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(fulfilmentGroupService.recordItemBatch(itemId, req.getBatchNumber(), principal));
     }
 
     @PostMapping("/groups/{groupId}/verify-handover")

@@ -35,6 +35,10 @@ public class ProductRecallDto {
     private BigDecimal totalRefundAmount;
     /** Buyers who have not been refunded yet, including those whose refund failed. */
     private Integer refundsPending;
+    /** Buyers to warn, including those who only may have received the product. */
+    private Integer alertsQueued;
+    /** How many of those alerts the notification service has accepted. */
+    private Integer alertsSent;
     private List<RecallOrderDto> affectedOrders;
     private Instant createdAt;
 }

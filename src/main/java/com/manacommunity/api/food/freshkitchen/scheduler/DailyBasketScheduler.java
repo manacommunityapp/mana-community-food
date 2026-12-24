@@ -5,12 +5,15 @@ import com.manacommunity.api.food.freshkitchen.service.DailyBasketService;
 import com.manacommunity.api.food.freshkitchen.service.FreshKitchenService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.LocalDate;
 
+// These jobs create residents' orders, so switching on scheduling must not start them by accident.
+@ConditionalOnProperty("app.food.daily-basket-jobs-enabled")
 @Component
 @Slf4j
 public class DailyBasketScheduler {
