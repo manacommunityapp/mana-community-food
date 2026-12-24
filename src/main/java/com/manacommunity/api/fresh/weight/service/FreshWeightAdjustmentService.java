@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -38,11 +39,52 @@ public class FreshWeightAdjustmentService {
     private final AppUserRepository userRepository;
     private final CommerceWalletService walletService;
     private final AuditService auditService;
+    private final TransactionTemplate transactions;
 
     private static final BigDecimal DEFAULT_MAX_TOLERANCE_PCT = new BigDecimal("15.00");
 
-    @Transactional
+    /**
+     * Records the weight first and refunds second, each in its own transaction. A failed refund does not lose
+     * the weight: it stays visible as pending and can be retried.
+     */
     public WeightAdjustmentDto recordActualWeight(RecordWeightRequest req) {
+        WeightAdjustmentDto recorded = transactions.execute(tx -> recordWeight(req));
+        if (!Boolean.TRUE.equals(recorded.getIsRefundPending())) {
+            return recorded;
+        }
+        try {
+            return retryRefund(recorded.getId());
+        } catch (RuntimeException ex) {
+            log.error("Refund for weight adjustment {} failed and is still owed", recorded.getAdjustmentReference(), ex);
+            return recorded;
+        }
+    }
+
+    /** Credits a refund that is still owed; does nothing when it was already paid. */
+    public WeightAdjustmentDto retryRefund(Long adjustmentId) {
+        return transactions.execute(tx -> {
+            // Claiming the row and crediting the wallet commit or roll back together, so nobody is paid twice.
+            boolean claimed = weightLogRepository.claimRefund(adjustmentId) > 0;
+            FreshWeightAdjustmentLog entry = weightLogRepository.findById(adjustmentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("FreshWeightAdjustmentLog", adjustmentId));
+            if (claimed) {
+                walletService.getOrCreateWallet(entry.getCustomer());
+                walletService.refund(entry.getCustomer(), entry.getRefundOrChargeAmount(), entry.getAdjustmentReference());
+                log.info("Credited wallet ₹{} to user {} for weight adjustment {}", entry.getRefundOrChargeAmount(),
+                        entry.getCustomer().getId(), entry.getAdjustmentReference());
+            }
+            return toDto(entry);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public List<WeightAdjustmentDto> getPendingRefunds() {
+        return weightLogRepository.findPendingRefunds().stream()
+                .map(this::toDto)
+                .collect(Collectors.toList());
+    }
+
+    private WeightAdjustmentDto recordWeight(RecordWeightRequest req) {
         FreshFulfilmentItem item = itemRepository.findById(req.getFulfilmentItemId())
                 .orElseThrow(() -> new ResourceNotFoundException("FreshFulfilmentItem", req.getFulfilmentItemId()));
 
@@ -114,16 +156,7 @@ public class FreshWeightAdjustmentService {
         boolean isSurchargePending = false;
         BigDecimal pendingSurcharge = BigDecimal.ZERO;
 
-        if (status == WeightAdjustmentStatus.REFUNDED_TO_WALLET && customer != null && refundOrCharge.compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
-            try {
-                walletService.getOrCreateWallet(customer);
-                walletService.refund(customer, refundOrCharge, ref);
-                walletTxnRef = "TXN-" + ref;
-                log.info("Credited wallet ₹{} to user {} for underweight item {}", refundOrCharge, customer.getId(), item.getId());
-            } catch (Exception ex) {
-                log.error("Failed to credit wallet for weight adjustment {}: {}", ref, ex.getMessage());
-            }
-        } else if (status == WeightAdjustmentStatus.CHARGED_TO_WALLET && customer != null && refundOrCharge.compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
+        if (status == WeightAdjustmentStatus.CHARGED_TO_WALLET && customer != null && refundOrCharge.compareTo(BigDecimal.ZERO) > 0 && walletService != null) {
             try {
                 walletService.getOrCreateWallet(customer);
                 String prodName = item.getVendorProduct() != null ? item.getVendorProduct().getName() : ("Item #" + item.getId());
@@ -211,6 +244,9 @@ public class FreshWeightAdjustmentService {
                 .adjustmentStatus(entry.getAdjustmentStatus())
                 .reason(entry.getReason())
                 .walletTransactionRef(entry.getWalletTransactionRef())
+                .isRefundPending(entry.getAdjustmentStatus() == WeightAdjustmentStatus.REFUNDED_TO_WALLET
+                        && entry.getWalletTransactionRef() == null
+                        && entry.getRefundOrChargeAmount().compareTo(BigDecimal.ZERO) > 0)
                 .isSurchargePending(entry.getIsSurchargePending())
                 .pendingSurchargeAmount(entry.getPendingSurchargeAmount())
                 .weighedAt(entry.getWeighedAt())

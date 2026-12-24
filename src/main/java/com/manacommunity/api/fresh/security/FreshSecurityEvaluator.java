@@ -58,6 +58,7 @@ public class FreshSecurityEvaluator {
     private final FreshDeliveryItemRepository deliveryItemRepository;
     private final FreshFulfilmentGroupRepository groupRepository;
     private final FreshFulfilmentItemRepository fulfilmentItemRepository;
+    private final com.manacommunity.api.fresh.weight.repository.FreshWeightAdjustmentLogRepository weightLogRepository;
     private final CommerceOrderRepository orderRepository;
     private final CommerceOrderItemRepository orderItemRepository;
 
@@ -206,6 +207,12 @@ public class FreshSecurityEvaluator {
     public boolean handlesFulfilmentItem(UserPrincipal principal, Long itemId) {
         return principal != null && itemId != null && fulfilmentItemRepository.findById(itemId)
                 .map(item -> handles(principal, item.getFulfilmentGroup()))
+                .orElseGet(() -> TenantAccessGuard.isSuperAdmin(principal));
+    }
+
+    public boolean handlesWeightAdjustment(UserPrincipal principal, Long adjustmentId) {
+        return principal != null && adjustmentId != null && weightLogRepository.findById(adjustmentId)
+                .map(entry -> handles(principal, entry.getFulfilmentItem().getFulfilmentGroup()))
                 .orElseGet(() -> TenantAccessGuard.isSuperAdmin(principal));
     }
 
