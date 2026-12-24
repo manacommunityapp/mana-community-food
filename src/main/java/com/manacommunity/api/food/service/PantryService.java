@@ -29,20 +29,22 @@ public class PantryService {
         return pantryRepository.findLowStockItems(userId);
     }
 
-    public PantryItem getItemById(Long id) {
+    public PantryItem getItemById(Long userId, Long id) {
         return pantryRepository.findById(id)
+                .filter(item -> userId.equals(item.getUserId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Pantry item not found with id: " + id));
     }
 
     @Transactional
     public PantryItem addItem(Long userId, PantryItem item) {
+        item.setId(null);
         item.setUserId(userId);
         return pantryRepository.save(item);
     }
 
     @Transactional
-    public PantryItem updateItem(Long id, PantryItem updated) {
-        PantryItem item = getItemById(id);
+    public PantryItem updateItem(Long userId, Long id, PantryItem updated) {
+        PantryItem item = getItemById(userId, id);
         item.setName(updated.getName());
         item.setQuantity(updated.getQuantity());
         item.setUnit(updated.getUnit());
@@ -54,10 +56,7 @@ public class PantryService {
     }
 
     @Transactional
-    public void removeItem(Long id) {
-        if (!pantryRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Pantry item not found with id: " + id);
-        }
-        pantryRepository.deleteById(id);
+    public void removeItem(Long userId, Long id) {
+        pantryRepository.delete(getItemById(userId, id));
     }
 }

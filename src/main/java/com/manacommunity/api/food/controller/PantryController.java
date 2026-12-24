@@ -37,8 +37,10 @@ public class PantryController {
     }
 
     @GetMapping("/items/{id}")
-    public ResponseEntity<PantryItem> getItemById(@PathVariable Long id) {
-        return ResponseEntity.ok(pantryService.getItemById(id));
+    public ResponseEntity<PantryItem> getItemById(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(pantryService.getItemById(principal.getId(), id));
     }
 
     @PostMapping("/items")
@@ -50,14 +52,17 @@ public class PantryController {
 
     @PutMapping("/items/{id}")
     public ResponseEntity<PantryItem> updateItem(
+            @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long id,
             @RequestBody PantryItem item) {
-        return ResponseEntity.ok(pantryService.updateItem(id, item));
+        return ResponseEntity.ok(pantryService.updateItem(principal.getId(), id, item));
     }
 
     @DeleteMapping("/items/{id}")
-    public ResponseEntity<Void> removeItem(@PathVariable Long id) {
-        pantryService.removeItem(id);
+    public ResponseEntity<Void> removeItem(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long id) {
+        pantryService.removeItem(principal.getId(), id);
         return ResponseEntity.noContent().build();
     }
 }

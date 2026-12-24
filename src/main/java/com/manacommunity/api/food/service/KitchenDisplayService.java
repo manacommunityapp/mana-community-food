@@ -10,7 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Random;
+import java.security.SecureRandom;
 
 @Slf4j
 @Service
@@ -18,7 +18,7 @@ import java.util.Random;
 public class KitchenDisplayService {
 
     private final FoodOrderRepository orderRepository;
-    private final Random random = new Random();
+    private final SecureRandom random = new SecureRandom();
 
     @Transactional(readOnly = true)
     public List<FoodOrder> getLiveKitchenOrders(Long restaurantId, String status) {

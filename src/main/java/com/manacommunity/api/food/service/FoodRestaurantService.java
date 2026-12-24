@@ -13,6 +13,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -25,10 +26,7 @@ public class FoodRestaurantService {
 
     public Page<FoodRestaurant> getRestaurants(int page, int size, Long communityId) {
         PageRequest pageable = PageRequest.of(page, size);
-        if (communityId != null) {
-            return restaurantRepository.findByCommunityIdAndActiveTrue(communityId, pageable);
-        }
-        return restaurantRepository.findByActiveTrue(pageable);
+        return restaurantRepository.findByCommunityIdAndStatusAndActiveTrue(communityId, "APPROVED", pageable);
     }
 
     public FoodRestaurant getRestaurantById(Long id) {
@@ -43,6 +41,10 @@ public class FoodRestaurantService {
 
     @Transactional
     public FoodRestaurant createRestaurant(FoodRestaurant restaurant, Long ownerId) {
+        restaurant.setId(null);
+        restaurant.setCategories(new ArrayList<>());
+        restaurant.setRating(null);
+        restaurant.setActive(true);
         restaurant.setOwnerId(ownerId);
         return restaurantRepository.save(restaurant);
     }
@@ -67,8 +69,8 @@ public class FoodRestaurantService {
         return restaurantRepository.save(existing);
     }
 
-    public List<FoodRestaurant> getFeaturedRestaurants() {
-        return restaurantRepository.findByStatusAndActiveTrue("APPROVED");
+    public List<FoodRestaurant> getFeaturedRestaurants(Long communityId) {
+        return restaurantRepository.findByCommunityIdAndStatusAndActiveTrue(communityId, "APPROVED");
     }
 
     public List<MenuCategory> getCategories(Long restaurantId) {
@@ -78,6 +80,8 @@ public class FoodRestaurantService {
     @Transactional
     public MenuCategory createCategory(Long restaurantId, MenuCategory category) {
         FoodRestaurant restaurant = getRestaurantById(restaurantId);
+        category.setId(null);
+        category.setItems(new ArrayList<>());
         category.setRestaurant(restaurant);
         return categoryRepository.save(category);
     }
@@ -93,6 +97,7 @@ public class FoodRestaurantService {
     @Transactional
     public MenuItem createMenuItem(Long restaurantId, MenuItem item) {
         FoodRestaurant restaurant = getRestaurantById(restaurantId);
+        item.setId(null);
         item.setRestaurant(restaurant);
         return menuItemRepository.save(item);
     }

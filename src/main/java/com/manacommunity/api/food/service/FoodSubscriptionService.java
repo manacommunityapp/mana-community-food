@@ -1,6 +1,7 @@
 package com.manacommunity.api.food.service;
 
 import com.manacommunity.common.exception.ResourceNotFoundException;
+import com.manacommunity.common.exception.UnauthorizedActionException;
 import com.manacommunity.api.food.model.FoodSubscription;
 import com.manacommunity.api.food.model.SubscriptionPlan;
 import com.manacommunity.api.food.repository.FoodSubscriptionRepository;
@@ -19,10 +20,11 @@ public class FoodSubscriptionService {
     private final FoodSubscriptionRepository subscriptionRepository;
 
     public List<SubscriptionPlan> getPlans(Long restaurantId) {
-        if (restaurantId != null) {
-            return planRepository.findByRestaurantIdAndActiveTrue(restaurantId);
-        }
-        return planRepository.findByActiveTrue();
+        return planRepository.findByRestaurantIdAndActiveTrue(restaurantId);
+    }
+
+    public List<SubscriptionPlan> getCommunityPlans(Long communityId) {
+        return planRepository.findActiveByCommunityId(communityId);
     }
 
     public SubscriptionPlan getPlanById(Long id) {
@@ -32,12 +34,16 @@ public class FoodSubscriptionService {
 
     @Transactional
     public SubscriptionPlan createPlan(SubscriptionPlan plan) {
+        plan.setId(null);
         return planRepository.save(plan);
     }
 
     @Transactional
     public FoodSubscription subscribe(Long userId, Long planId) {
         SubscriptionPlan plan = getPlanById(planId);
+        if (!Boolean.TRUE.equals(plan.getActive())) {
+            throw new IllegalStateException("This plan is no longer offered");
+        }
         FoodSubscription subscription = FoodSubscription.builder()
                 .userId(userId)
                 .planId(plan.getId())
@@ -51,9 +57,15 @@ public class FoodSubscriptionService {
     }
 
     @Transactional
-    public FoodSubscription updateSubscriptionStatus(Long id, String status) {
+    public FoodSubscription updateSubscriptionStatus(Long userId, Long id, String status) {
         FoodSubscription subscription = subscriptionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Subscription not found with id: " + id));
+        if (!userId.equals(subscription.getUserId())) {
+            throw new UnauthorizedActionException("Access denied: this is not your subscription");
+        }
+        if ("CANCELLED".equals(subscription.getStatus()) && !"CANCELLED".equals(status)) {
+            throw new IllegalStateException("A cancelled subscription cannot be changed");
+        }
         subscription.setStatus(status);
         return subscriptionRepository.save(subscription);
     }

@@ -1,30 +1,15 @@
 package com.manacommunity.api.exception;
 
-import com.manacommunity.common.model.Community;
 import org.springframework.http.HttpStatus;
 
-/**
- * Base exception for all mana-community business errors.
- * Carries an HTTP status so the global handler can respond correctly.
- */
-public class ManaCommunityException extends RuntimeException {
-
-    private final HttpStatus status;
-    private final String errorCode;
+/** Extends the shared base type so the shared GlobalExceptionHandler maps these to their HTTP status. */
+public class ManaCommunityException extends com.manacommunity.common.exception.ManaCommunityException {
 
     public ManaCommunityException(String message, HttpStatus status, String errorCode) {
-        super(message);
-        this.status = status;
-        this.errorCode = errorCode;
+        super(message, status, errorCode);
     }
 
     public ManaCommunityException(String message, HttpStatus status, String errorCode, Throwable cause) {
-        super(message, cause);
-        this.status = status;
-        this.errorCode = errorCode;
+        super(message, status, errorCode, cause);
     }
-
-    public HttpStatus getStatus() { return status; }
-    public String getErrorCode() { return errorCode; }
 }
-

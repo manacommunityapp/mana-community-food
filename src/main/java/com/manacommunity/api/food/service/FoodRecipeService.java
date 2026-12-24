@@ -10,6 +10,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+
 @Service
 @RequiredArgsConstructor
 public class FoodRecipeService {
@@ -31,6 +33,8 @@ public class FoodRecipeService {
 
     @Transactional
     public FoodRecipe createRecipe(Long authorId, FoodRecipe recipe) {
+        recipe.setId(null);
+        recipe.setComments(new ArrayList<>());
         recipe.setAuthorId(authorId);
         return recipeRepository.save(recipe);
     }
