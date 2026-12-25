@@ -32,11 +32,11 @@ jobs:
 
       - name: Install Shared Common Library
         working-directory: mana-community-common
-        run: ./mvnw install -DskipTests -B
+        run: chmod +x ./mvnw && ./mvnw install -DskipTests -B
 
       - name: Run Service Tests
         working-directory: service
-        run: ./mvnw test -Dtest="!*IntegrationTest" -B
+        run: chmod +x ./mvnw && ./mvnw test -Dtest="!*IntegrationTest" -B
 
       - name: Upload Test Reports
         if: always()
