@@ -39,6 +39,18 @@ public class VmsVendorCommerceProfile extends BaseAuditEntity {
     @Column(name = "upi_id", length = 80)
     private String upiId;
 
+    @Column(name = "bank_account_number", length = 64)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_ifsc", length = 20)
+    private String bankIfsc;
+
+    @Column(name = "bank_account_holder", length = 150)
+    private String bankAccountHolder;
+
+    @Column(name = "bank_name", length = 120)
+    private String bankName;
+
     // ── Delivery ─────────────────────────────────────────────────────────
     @Column(name = "delivery_available", nullable = false)
     @Builder.Default

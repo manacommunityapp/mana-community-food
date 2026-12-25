@@ -10,4 +10,7 @@ public interface FreshVendorSettlementRepository extends JpaRepository<FreshVend
     Optional<FreshVendorSettlement> findBySettlementReference(String settlementReference);
     List<FreshVendorSettlement> findByVendorIdOrderBySettlementPeriodEndDesc(Long vendorId);
     List<FreshVendorSettlement> findByStatus(SettlementStatus status);
+
+    @org.springframework.data.jpa.repository.Query("SELECT s FROM FreshVendorSettlement s WHERE s.vendor.community.id = :communityId")
+    List<FreshVendorSettlement> findByCommunityId(@org.springframework.data.repository.query.Param("communityId") Long communityId);
 }

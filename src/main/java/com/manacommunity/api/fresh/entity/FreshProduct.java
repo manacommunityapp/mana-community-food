@@ -49,6 +49,22 @@ public class FreshProduct {
     @Column(nullable = false)
     private Boolean active;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fresh_category", length = 40)
+    private com.manacommunity.api.fresh.catalog.model.FreshCategory freshCategory;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pricing_mode", nullable = false, length = 40)
+    @Builder.Default
+    private com.manacommunity.api.fresh.catalog.model.FreshPricingMode pricingMode = com.manacommunity.api.fresh.catalog.model.FreshPricingMode.PER_KG;
+
+    @Column(name = "expiry_at")
+    private OffsetDateTime expiryAt;
+
+    @Column(name = "auto_delisted", nullable = false)
+    @Builder.Default
+    private Boolean autoDelisted = false;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt;
 

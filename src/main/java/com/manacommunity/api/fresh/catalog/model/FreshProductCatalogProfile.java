@@ -90,6 +90,56 @@ public class FreshProductCatalogProfile {
     @Builder.Default
     private String sellerOfRecord = "VENDOR";
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "fresh_category", length = 40)
+    private FreshCategory freshCategory;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "pricing_mode", nullable = false, length = 40)
+    @Builder.Default
+    private FreshPricingMode pricingMode = FreshPricingMode.PER_KG;
+
+    @Column(name = "expiry_at")
+    private Instant expiryAt;
+
+    @Column(name = "auto_delisted", nullable = false)
+    @Builder.Default
+    private Boolean autoDelisted = false;
+
+    @Column(name = "cut_type", length = 40)
+    private String cutType;
+
+    @Column(name = "weight_variance_grams")
+    private Integer weightVarianceGrams;
+
+    @Column(name = "slaughter_date")
+    private java.time.LocalDate slaughterDate;
+
+    @Column(name = "is_fresh_never_frozen")
+    @Builder.Default
+    private Boolean isFreshNeverFrozen = true;
+
+    @Column(name = "grade_type", length = 20)
+    private String gradeType;
+
+    @Column(length = 40)
+    private String sourcing;
+
+    @Column(name = "cut_style", length = 40)
+    private String cutStyle;
+
+    @Column(name = "prepared_at")
+    private Instant preparedAt;
+
+    @Column(name = "use_by_hours")
+    private Integer useByHours;
+
+    @Column(name = "fermentation_hours")
+    private Integer fermentationHours;
+
+    @Column(name = "best_before_hours")
+    private Integer bestBeforeHours;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @Builder.Default
     private Instant createdAt = Instant.now();

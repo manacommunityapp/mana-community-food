@@ -20,5 +20,10 @@ public class ServiceZoneDto {
     private String code;
     private Boolean isActive;
     private LocalTime deliveryCutoffTime;
+    private String polygon;
+    private java.math.BigDecimal minOrderAmount;
+    private java.math.BigDecimal deliveryFee;
+    private java.math.BigDecimal freeDeliveryAbove;
+    private Integer estimatedDeliveryMinutes;
     private List<String> postalCodes;
 }

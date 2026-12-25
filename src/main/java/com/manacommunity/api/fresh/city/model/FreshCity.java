@@ -37,6 +37,18 @@ public class FreshCity {
     @Builder.Default
     private String timezone = "Asia/Kolkata";
 
+    @Column(name = "operating_hours", nullable = false, length = 60)
+    @Builder.Default
+    private String operatingHours = "06:00-23:00";
+
+    @Column(name = "default_cutoff_time", nullable = false)
+    @Builder.Default
+    private java.time.LocalTime defaultCutoffTime = java.time.LocalTime.of(22, 0);
+
+    @Column(name = "allowed_payment_methods", nullable = false, length = 255)
+    @Builder.Default
+    private String allowedPaymentMethods = "WALLET,UPI,CARD,COD";
+
     @Column(name = "is_active", nullable = false)
     @Builder.Default
     private Boolean isActive = true;

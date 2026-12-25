@@ -33,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -41,6 +43,11 @@ import java.util.stream.Collectors;
 @Slf4j
 public class FreshFulfilmentGroupService {
 
+    private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
+    private static final Set<com.manacommunity.api.commerce.core.model.CommerceOrderStatus> CLOSED_ORDERS =
+            EnumSet.of(com.manacommunity.api.commerce.core.model.CommerceOrderStatus.CANCELLED,
+                    com.manacommunity.api.commerce.core.model.CommerceOrderStatus.REFUNDED);
+
     private final FreshFulfilmentGroupRepository groupRepository;
     private final FreshFulfilmentItemRepository itemRepository;
     private final CommerceOrderRepository orderRepository;
@@ -48,10 +55,22 @@ public class FreshFulfilmentGroupService {
     private final VendorProductRepository vendorProductRepository;
     private final FreshProductCatalogProfileRepository catalogProfileRepository;
     private final FreshSecurityEvaluator freshSecurity;
+    private final com.manacommunity.api.fresh.security.FreshFulfilmentAccess fulfilmentAccess;
     private final FoodProductionBatchRepository batchRepository;
     private final EntityManager entityManager;
 
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    @Transactional
+    public List<FulfilmentGroupDto> splitOrderIntoFulfilmentGroups(Long orderId) {
+        CommerceOrder order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("CommerceOrder", orderId));
+        List<FreshFulfilmentGroup> existing = groupRepository.findByOrderId(orderId);
+        if (!existing.isEmpty()) {
+            return existing.stream().map(g -> toGroupDto(g, null)).collect(Collectors.toList());
+        }
+        return splitOrderCore(order).stream().map(g -> toGroupDto(g, null)).collect(Collectors.toList());
+    }
 
     @Transactional
     public List<FulfilmentGroupDto> splitOrderIntoFulfilmentGroups(Long orderId, UserPrincipal principal) {
@@ -62,6 +81,13 @@ public class FreshFulfilmentGroupService {
         if (!existingGroups.isEmpty()) {
             return visibleGroups(existingGroups, principal);
         }
+
+        List<FreshFulfilmentGroup> createdGroups = splitOrderCore(order);
+        return visibleGroups(createdGroups, principal);
+    }
+
+    private List<FreshFulfilmentGroup> splitOrderCore(CommerceOrder order) {
+        Long orderId = order.getId();
 
         List<CommerceOrderItem> orderItems = orderItemRepository.findByOrderId(orderId);
         if (orderItems.isEmpty()) {
@@ -179,7 +205,39 @@ public class FreshFulfilmentGroupService {
                     order.getOrderNumber(), groupRef, key.ownerType(), key.deliveryMode());
         }
 
-        return visibleGroups(createdGroups, principal);
+        return createdGroups;
+    }
+
+    @Transactional(readOnly = true)
+    public List<VendorDeliveryDto> getMyDeliveries(UserPrincipal principal) {
+        Set<Long> vendorIds = fulfilmentAccess.vendorIds(principal);
+        if (vendorIds.isEmpty()) return List.of();
+        LocalDate today = LocalDate.now(IST);
+        return groupRepository.findByVendorIdInAndStatusNot(vendorIds, FulfilmentGroupStatus.CANCELLED).stream()
+                .filter(g -> g.getOrder() != null && !CLOSED_ORDERS.contains(g.getOrder().getStatus()))
+                .filter(g -> g.getStatus() == FulfilmentGroupStatus.DELIVERED
+                        ? g.getDeliveredAt() != null && today.equals(LocalDate.ofInstant(g.getDeliveredAt(), IST))
+                        : g.getOrder().getEstimatedDeliveryDate() == null || !g.getOrder().getEstimatedDeliveryDate().isAfter(today))
+                .sorted(Comparator.comparing((FreshFulfilmentGroup g) -> Objects.toString(g.getOrder().getPickupSlot(), ""))
+                        .thenComparing(g -> Objects.toString(g.getOrder().getDeliveryAddress(), "")))
+                .map(this::toDelivery)
+                .toList();
+    }
+
+    private VendorDeliveryDto toDelivery(FreshFulfilmentGroup group) {
+        CommerceOrder order = group.getOrder();
+        String items = group.getItems() == null ? "" : group.getItems().stream()
+                .map(item -> item.getRequestedQuantity().stripTrailingZeros().toPlainString() + " x "
+                        + (item.getVendorProduct() != null ? item.getVendorProduct().getName() : item.getOrderItem().getTitle()))
+                .collect(Collectors.joining(", "));
+        boolean cash = "COD".equalsIgnoreCase(order.getPaymentMethod());
+        return new VendorDeliveryDto(
+                group.getId(), order.getId(), order.getOrderNumber(),
+                group.getVendor() != null ? group.getVendor().getBusinessName() : null,
+                order.getBuyer() != null ? order.getBuyer().getFullName() : null,
+                order.getDeliveryAddress(), order.getPickupSlot(), order.getEstimatedDeliveryDate(),
+                order.getNotes(), items, cash ? group.getSubtotalAmount() : null,
+                group.getStatus(), Boolean.TRUE.equals(group.getIsHandoverLocked()));
     }
 
     @Transactional(readOnly = true)
@@ -341,9 +399,9 @@ public class FreshFulfilmentGroupService {
                 ? group.getOrder().getCommunity().getId()
                 : null;
         // The OTP and QR token prove the buyer was there: vendors and runners must be given them, not read them.
-        boolean canSeeOtp = freshSecurity.isCommunityAdmin(principal, communityId)
+        boolean canSeeOtp = principal != null && (freshSecurity.isCommunityAdmin(principal, communityId)
                 || (group.getOrder() != null && group.getOrder().getBuyer() != null
-                && principal.getId().equals(group.getOrder().getBuyer().getId()));
+                && principal.getId().equals(group.getOrder().getBuyer().getId())));
 
         return FulfilmentGroupDto.builder()
                 .id(group.getId())

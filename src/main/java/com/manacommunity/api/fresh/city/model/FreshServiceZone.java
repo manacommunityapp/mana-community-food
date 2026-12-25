@@ -47,6 +47,25 @@ public class FreshServiceZone {
     @Builder.Default
     private LocalTime deliveryCutoffTime = LocalTime.of(22, 0);
 
+    @Column(columnDefinition = "TEXT")
+    private String polygon;
+
+    @Column(name = "min_order_amount", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private java.math.BigDecimal minOrderAmount = new java.math.BigDecimal("99.00");
+
+    @Column(name = "delivery_fee", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private java.math.BigDecimal deliveryFee = new java.math.BigDecimal("25.00");
+
+    @Column(name = "free_delivery_above", nullable = false, precision = 10, scale = 2)
+    @Builder.Default
+    private java.math.BigDecimal freeDeliveryAbove = new java.math.BigDecimal("499.00");
+
+    @Column(name = "estimated_delivery_minutes", nullable = false)
+    @Builder.Default
+    private Integer estimatedDeliveryMinutes = 45;
+
     @OneToMany(mappedBy = "zone", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<FreshServiceZonePostalCode> postalCodes = new ArrayList<>();

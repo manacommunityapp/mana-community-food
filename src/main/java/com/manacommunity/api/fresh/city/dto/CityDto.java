@@ -18,6 +18,9 @@ public class CityDto {
     private String state;
     private String country;
     private String timezone;
+    private String operatingHours;
+    private java.time.LocalTime defaultCutoffTime;
+    private List<String> allowedPaymentMethods;
     private Boolean isActive;
     private List<ServiceZoneDto> serviceZones;
 }

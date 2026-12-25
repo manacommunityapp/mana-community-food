@@ -55,6 +55,13 @@ public class FreshFulfilmentController {
         return ResponseEntity.ok(fulfilmentGroupService.getFulfilmentGroupsByVendor(vendorId, principal));
     }
 
+    @GetMapping("/my-deliveries")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<List<com.manacommunity.api.fresh.fulfilment.dto.VendorDeliveryDto>> getMyDeliveries(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(fulfilmentGroupService.getMyDeliveries(principal));
+    }
+
     @PostMapping("/groups/{groupId}/status")
     @PreAuthorize("@freshSecurity.handlesGroup(principal, #groupId)")
     public ResponseEntity<FulfilmentGroupDto> updateStatus(

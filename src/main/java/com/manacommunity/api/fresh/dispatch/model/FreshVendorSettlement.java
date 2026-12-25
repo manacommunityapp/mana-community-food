@@ -58,6 +58,22 @@ public class FreshVendorSettlement {
     @Builder.Default
     private BigDecimal refundClawbacksAmount = BigDecimal.ZERO;
 
+    @Column(name = "business_model", length = 40)
+    @Builder.Default
+    private String businessModel = "MARKETPLACE";
+
+    @Column(name = "returns_amount", nullable = false, precision = 14, scale = 2)
+    @Builder.Default
+    private BigDecimal returnsAmount = BigDecimal.ZERO;
+
+    @Column(name = "penalties_amount", nullable = false, precision = 14, scale = 2)
+    @Builder.Default
+    private BigDecimal penaltiesAmount = BigDecimal.ZERO;
+
+    @Column(name = "one_p_margin_amount", nullable = false, precision = 14, scale = 2)
+    @Builder.Default
+    private BigDecimal onePMarginAmount = BigDecimal.ZERO;
+
     @Column(name = "net_payable_amount", nullable = false, precision = 14, scale = 2)
     @Builder.Default
     private BigDecimal netPayableAmount = BigDecimal.ZERO;

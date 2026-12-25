@@ -40,6 +40,12 @@ public class FreshFulfilmentLocation {
     @Column(name = "postal_code", length = 10)
     private String postalCode;
 
+    @Column(name = "latitude")
+    private Double latitude;
+
+    @Column(name = "longitude")
+    private Double longitude;
+
     @Column(name = "contact_person", length = 100)
     private String contactPerson;
 
