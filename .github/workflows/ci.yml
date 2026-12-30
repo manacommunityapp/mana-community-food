@@ -36,7 +36,7 @@ jobs:
 
       - name: Run Service Tests
         working-directory: service
-        run: chmod +x ./mvnw && ./mvnw test -Dtest="!*IntegrationTest" -B
+        run: chmod +x ./mvnw && ./mvnw test -B
 
       - name: Upload Test Reports
         if: always()
