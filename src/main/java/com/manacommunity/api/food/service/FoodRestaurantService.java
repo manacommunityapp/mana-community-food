@@ -102,6 +102,16 @@ public class FoodRestaurantService {
         return menuItemRepository.save(item);
     }
 
+    @Transactional
+    public MenuItem toggleMenuItemAvailability(Long restaurantId, Long itemId, Boolean available) {
+        MenuItem item = menuItemRepository.findById(itemId)
+                .filter(i -> i.getRestaurant() != null && restaurantId.equals(i.getRestaurant().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Menu item not found with id: " + itemId));
+        boolean next = available != null ? available : Boolean.FALSE.equals(item.getIsAvailable());
+        item.setIsAvailable(next);
+        return menuItemRepository.save(item);
+    }
+
     public List<MenuItem> getCombos(Long restaurantId) {
         return menuItemRepository.findByRestaurantIdAndIsComboTrue(restaurantId);
     }

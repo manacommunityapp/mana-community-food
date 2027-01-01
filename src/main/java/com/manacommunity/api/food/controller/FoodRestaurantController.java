@@ -41,7 +41,7 @@ public class FoodRestaurantController {
         return ResponseEntity.ok(foodAccess.visibleRestaurant(principal, id));
     }
 
-    @GetMapping("/mine")
+    @GetMapping({"/mine", "/my-restaurant"})
     public ResponseEntity<FoodRestaurant> getMyRestaurant(@AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(restaurantService.getMyRestaurant(principal.getId()));
     }
@@ -90,7 +90,7 @@ public class FoodRestaurantController {
         return ResponseEntity.ok(restaurantService.getCategories(restaurantId));
     }
 
-    @PostMapping("/{restaurantId}/categories")
+    @PostMapping({"/{restaurantId}/categories", "/{restaurantId}/menu/categories"})
     public ResponseEntity<MenuCategory> createCategory(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long restaurantId,
@@ -110,13 +110,23 @@ public class FoodRestaurantController {
         return ResponseEntity.ok(restaurantService.getMenuItems(restaurantId, page, size, categoryId));
     }
 
-    @PostMapping("/{restaurantId}/menu")
+    @PostMapping({"/{restaurantId}/menu", "/{restaurantId}/menu/items"})
     public ResponseEntity<MenuItem> createMenuItem(
             @AuthenticationPrincipal UserPrincipal principal,
             @PathVariable Long restaurantId,
             @RequestBody MenuItem item) {
         foodAccess.managedRestaurant(principal, restaurantId);
         return ResponseEntity.ok(restaurantService.createMenuItem(restaurantId, item));
+    }
+
+    @PatchMapping({"/{restaurantId}/menu/{itemId}/availability", "/{restaurantId}/menu/items/{itemId}/availability"})
+    public ResponseEntity<MenuItem> toggleAvailability(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable Long restaurantId,
+            @PathVariable Long itemId,
+            @RequestParam(required = false) Boolean available) {
+        foodAccess.managedRestaurant(principal, restaurantId);
+        return ResponseEntity.ok(restaurantService.toggleMenuItemAvailability(restaurantId, itemId, available));
     }
 
     @GetMapping("/{restaurantId}/combos")

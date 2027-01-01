@@ -53,6 +53,22 @@ public class FoodOrder {
     @Builder.Default
     private String providerType = "RESTAURANT"; // RESTAURANT, HOME_CHEF, CLOUD_KITCHEN
 
+    @Column(name = "order_type", length = 30)
+    @Builder.Default
+    private String orderType = "DINE_IN"; // DINE_IN, TAKEAWAY, DELIVERY
+
+    @Column(name = "table_number", length = 30)
+    private String tableNumber;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal subtotal;
+
+    @Column(name = "discount_amount", precision = 10, scale = 2)
+    private BigDecimal discountAmount;
+
+    @Column(name = "tax_amount", precision = 10, scale = 2)
+    private BigDecimal taxAmount;
+
     @Column(name = "delivery_otp", length = 10)
     private String deliveryOtp;
 

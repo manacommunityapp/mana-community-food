@@ -45,11 +45,22 @@ CREATE TABLE IF NOT EXISTS food_orders (
     restaurant_id BIGINT NOT NULL,
     total_amount NUMERIC(10, 2) NOT NULL,
     status VARCHAR(40) NOT NULL DEFAULT 'PLACED',
+    order_type VARCHAR(30) DEFAULT 'DINE_IN',
+    table_number VARCHAR(30),
+    subtotal NUMERIC(10, 2),
+    discount_amount NUMERIC(10, 2),
+    tax_amount NUMERIC(10, 2),
     delivery_address VARCHAR(255),
     payment_method VARCHAR(30),
     payment_status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+ALTER TABLE food_orders ADD COLUMN IF NOT EXISTS order_type VARCHAR(30) DEFAULT 'DINE_IN';
+ALTER TABLE food_orders ADD COLUMN IF NOT EXISTS table_number VARCHAR(30);
+ALTER TABLE food_orders ADD COLUMN IF NOT EXISTS subtotal NUMERIC(10, 2);
+ALTER TABLE food_orders ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2);
+ALTER TABLE food_orders ADD COLUMN IF NOT EXISTS tax_amount NUMERIC(10, 2);
 
 CREATE TABLE IF NOT EXISTS food_order_items (
     id BIGSERIAL PRIMARY KEY,
