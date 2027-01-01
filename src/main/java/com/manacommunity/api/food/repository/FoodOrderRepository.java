@@ -14,6 +14,8 @@ public interface FoodOrderRepository extends JpaRepository<FoodOrder, Long> {
     List<FoodOrder> findByRestaurantId(Long restaurantId);
     List<FoodOrder> findByRestaurantIdAndStatus(Long restaurantId, String status);
     List<FoodOrder> findByRestaurantIdAndStatusIn(Long restaurantId, List<String> statuses);
+    Page<FoodOrder> findByRestaurantIdOrderByCreatedAtDesc(Long restaurantId, Pageable pageable);
+    Page<FoodOrder> findByRestaurantIdAndStatusOrderByCreatedAtDesc(Long restaurantId, String status, Pageable pageable);
     java.util.Optional<FoodOrder> findByOrderNumber(String orderNumber);
     Page<FoodOrder> findByCommunityIdAndStatus(Long communityId, String status, Pageable pageable);
 }
